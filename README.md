@@ -132,7 +132,7 @@ Cifras de referencia ([Workers limits](https://developers.cloudflare.com/workers
 | Prefectura HTML | Sitio público | **48** (cada 30 min) |
 | Open-Meteo | [No comercial](https://open-meteo.com/en/terms), sin ads en el sitio | **144** (6 ciudades × 24/h) — bajar ciudades si hiciera falta |
 | Yacyretá RSS | RSS público | **24** |
-| Medios RSS/sitemap (12 fuentes) | Sindicación | **36** fetches (3 medios × 12 corridas/h) |
+| Medios RSS/sitemap (12 fuentes) | Sindicación | **~216** fetches (3 medios × 72 corridas/día), ~18 por medio |
 | OpenFreeMap | [ToS](https://openfreemap.org/tos/) | **0** desde Worker; tiles desde cliente |
 | NASA GIBS | Atribución NASA | **0** desde Worker; tiles opcionales desde cliente |
 
