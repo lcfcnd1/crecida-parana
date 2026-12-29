@@ -1,0 +1,9 @@
+{
+  "latitude": -31.625,
+  "longitude": -60.6875,
+  "daily": {
+    "time": ["2026-12-29", "2026-12-30", "2026-12-31"],
+    "precipitation_sum": [12.4, 3.1, 0.0],
+    "precipitation_probability_max": [85, 40, 10]
+  }
+}

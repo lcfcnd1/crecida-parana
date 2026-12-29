@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "crecida-parana",
+  "account_id": "41d2b795bb9a42c96184e27fb5756d6f",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "crecida-parana",
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "0 * * * *",
+      "15,45 * * * *",
+      "5,25,45 * * * *",
+      "10 6 * * *"
+    ]
+  },
+  "vars": {
+    "SITE_NAME": "Crecida del Paraná",
+    "USER_AGENT": "crecida-parana/1.0 (https://crecida-parana.lcfcnd1.workers.dev; monitoreo no comercial)"
+  }
+}
