@@ -76,9 +76,17 @@ export function createApi() {
     )
       .bind(id)
       .first();
-    const prono = await c.env.DB.prepare('SELECT * FROM pronosticos_ina WHERE series_id = ?')
+    let prono = await c.env.DB.prepare('SELECT * FROM pronosticos_ina WHERE series_id = ?')
       .bind(id)
       .first();
+    if (!prono && est) {
+      const nombre = (est as { nombre?: string }).nombre;
+      if (nombre) {
+        prono = await c.env.DB.prepare('SELECT * FROM pronosticos_ina WHERE estacion_nombre = ?')
+          .bind(nombre)
+          .first();
+      }
+    }
     if (!est) return c.json({ error: 'No encontrado' }, 404);
     return c.json({ estacion: est, pronostico: prono, fuente: 'INA' }, 200, { 'Cache-Control': CACHE });
   });

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { EstacionFeature, MetaResponse, Noticia } from './api';
-import { fetchClima, fetchEstaciones, fetchMeta, fetchNoticias, fetchRepresas } from './api';
+import {
+  fetchClima,
+  fetchEstacionDetalle,
+  fetchEstaciones,
+  fetchMeta,
+  fetchNoticias,
+  fetchRepresas,
+  type PronosticoIna,
+} from './api';
 import { IconInfo, IconLayers, IconMap, IconNews } from './components/Icons';
 import { MapView } from './components/MapView';
 import { NewsList } from './components/NewsList';
@@ -22,6 +30,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [newsLoading, setNewsLoading] = useState(false);
   const [satelliteOn, setSatelliteOn] = useState(false);
+  const [pronostico, setPronostico] = useState<PronosticoIna | null>(null);
 
   const onSelect = useCallback((id: number) => {
     setSelectedId(id);
@@ -65,10 +74,20 @@ export function App() {
 
   const selected = estaciones.find((e) => e.properties.seriesId === selectedId) ?? null;
 
+  useEffect(() => {
+    if (selectedId == null) {
+      setPronostico(null);
+      return;
+    }
+    fetchEstacionDetalle(selectedId)
+      .then((d) => setPronostico(d.pronostico))
+      .catch(() => setPronostico(null));
+  }, [selectedId]);
+
   const panelContent = () => {
     if (tab === 'noticias') return <NewsList noticias={noticias} loading={newsLoading} error={newsError} />;
     if (tab === 'info') return <InfoPanel meta={meta} clima={clima} represas={represas} loading={newsLoading} />;
-    return <StationDetail estacion={selected} />;
+    return <StationDetail estacion={selected} pronostico={pronostico} />;
   };
 
   return (

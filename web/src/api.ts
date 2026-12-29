@@ -36,6 +36,23 @@ export async function fetchEstaciones(): Promise<{ features: EstacionFeature[] }
   return res.json();
 }
 
+export interface PronosticoIna {
+  series_id: number;
+  fecha_emision?: string;
+  timeseries_json?: string;
+  ultimo_valor?: number;
+  tendencia?: string;
+}
+
+export async function fetchEstacionDetalle(seriesId: number): Promise<{
+  pronostico: PronosticoIna | null;
+}> {
+  const res = await fetch(`/api/estaciones/${seriesId}`);
+  if (!res.ok) throw new Error('detalle');
+  const body = (await res.json()) as { pronostico: PronosticoIna | null };
+  return { pronostico: body.pronostico };
+}
+
 export async function fetchNoticias() {
   const res = await fetch('/api/noticias?limit=30');
   if (!res.ok) throw new Error('noticias');

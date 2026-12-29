@@ -1,4 +1,4 @@
-import type { EstacionFeature } from '../api';
+import type { EstacionFeature, PronosticoIna } from '../api';
 
 function parseSeries(json?: string): number[] {
   if (!json) return [];
@@ -17,7 +17,41 @@ function tendenciaLabel(t?: string): string {
   return t;
 }
 
-export function StationDetail({ estacion }: { estacion: EstacionFeature | null }) {
+function parsePronoBands(json?: string): { fecha: string; inferior: number; medio: number; superior: number }[] {
+  if (!json) return [];
+  try {
+    const raw = JSON.parse(json) as [string, string, string][];
+    const byDate = new Map<string, { inferior?: number; medio?: number; superior?: number }>();
+    for (const [fecha, valor, banda] of raw) {
+      const day = fecha.slice(0, 10);
+      const entry = byDate.get(day) ?? {};
+      const v = Number(valor);
+      if (banda === 'inferior') entry.inferior = v;
+      if (banda === 'medio') entry.medio = v;
+      if (banda === 'superior') entry.superior = v;
+      byDate.set(day, entry);
+    }
+    return [...byDate.entries()]
+      .map(([fecha, b]) => ({
+        fecha,
+        inferior: b.inferior ?? 0,
+        medio: b.medio ?? 0,
+        superior: b.superior ?? 0,
+      }))
+      .filter((b) => b.medio > 0)
+      .slice(-4);
+  } catch {
+    return [];
+  }
+}
+
+export function StationDetail({
+  estacion,
+  pronostico,
+}: {
+  estacion: EstacionFeature | null;
+  pronostico?: PronosticoIna | null;
+}) {
   if (!estacion) {
     return (
       <div className="state-box">
@@ -56,6 +90,21 @@ export function StationDetail({ estacion }: { estacion: EstacionFeature | null }
         </>
       )}
       <p className="meta">Actualizado: {p.actualizadoEn ?? 'sin datos'}</p>
+      {pronostico && (
+        <>
+          <h3 style={{ margin: '12px 0 4px', font: 'var(--md-sys-typescale-title-medium)' }}>Pronóstico semanal (INA)</h3>
+          <p className="meta">
+            Emisión: {pronostico.fecha_emision?.slice(0, 10) ?? '—'} · bandas inferior / media / superior (m)
+          </p>
+          <ul style={{ paddingLeft: 18, margin: 0 }}>
+            {parsePronoBands(pronostico.timeseries_json).map((b) => (
+              <li key={b.fecha}>
+                {b.fecha}: {b.inferior.toFixed(2)} – {b.medio.toFixed(2)} – {b.superior.toFixed(2)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {p.seccionesUrl && (
         <p>
           <a href={p.seccionesUrl} target="_blank" rel="noopener noreferrer">
