@@ -3,7 +3,6 @@ import { buildOpenMeteoUrl, parseOpenMeteoForecast, type OpenMeteoResponse } fro
 import { parseYacyretaResumen } from '../../shared/yacyreta';
 import type { Env } from '../env';
 import { setFuenteMeta } from '../db/meta';
-
 export async function cronClimaYRepresas(env: Env) {
   const now = new Date().toISOString();
   const ua = env.USER_AGENT;

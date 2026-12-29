@@ -89,6 +89,19 @@ body {
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
 }
 
+.quota-banner {
+  position: absolute;
+  top: 56px;
+  left: 8px;
+  right: 8px;
+  z-index: 5;
+  padding: 10px 12px;
+  border-radius: var(--shape-corner-medium);
+  background: var(--md-sys-color-error-container);
+  font: var(--md-sys-typescale-label-medium);
+  box-shadow: var(--elevation-1);
+}
+
 .top-app-bar h1 {
   margin: 0;
   font: var(--md-sys-typescale-title-medium);

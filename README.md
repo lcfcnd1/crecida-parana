@@ -17,10 +17,14 @@ Sitio **público y mobile-first** (español de Argentina) para seguir la crecida
 
 ```
 Fuentes externas → Cron Triggers (Worker) → D1
-Usuario → Static Assets (Vite/React) + /api/* (Hono, lee D1, Cache-Control)
+Usuario → Static Assets (Vite/React) + **un** `GET /api/snapshot` (Hono, 1 fila D1)
 ```
 
-Un solo Worker (`crecida-parana`) sirve el frontend compilado y la API. Los crons **nunca** exponen las fuentes al navegador del usuario.
+Un solo Worker (`crecida-parana`) sirve el frontend compilado. Los **Cron Triggers** ingestan fuentes y reconstruyen un **snapshot JSON** en D1 (`app_snapshot`). En `*.workers.dev` no hay caché de borde del Worker: el navegador usa `Cache-Control` (10 min) y `localStorage` como respaldo.
+
+### Retención de noticias en D1
+
+El cron de noticias poda filas con más de **21 días** y mantiene como máximo **450** notas. El snapshot incluye hasta **40** titulares recientes.
 
 ### Crons configurados (`wrangler.jsonc`)
 
@@ -100,11 +104,37 @@ En producción los crons corren solos (`0 * * * *` INA/clima, `5,25,45` noticias
    npm run deploy
    ```
 
-4. Aplicar la migración `0002_noticias_orden_en.sql` en remoto si aún no corriste `db:migrate:remote` después de este cambio.
+4. Aplicar migraciones remotas (`0002`, `0003_app_snapshot`) con `npm run db:migrate:remote`.
 
-### Retención de noticias en D1
+Medir tamaño del snapshot local: `node scripts/measure-snapshot-size.mjs`.
 
-El cron de noticias poda filas con más de **21 días** y mantiene como máximo **450** notas (índice `orden_en DESC`). La API lista como máximo **80** por request usando ese índice.
+## Límites del free tier
+
+Cifras de referencia ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)). **Static assets no cuentan** como requests del Worker.
+
+| Límite Cloudflare (Free) | Uso estimado de este sitio | Margen / visitas |
+| --- | --- | --- |
+| **Worker requests** 100 000/día | ~**145** invocaciones de cron/día (`24+48+72+1`) + **1** `/api/snapshot` por visita activa (≈ cada 10 min con pestaña visible) | **~99 850** visitas/día si cada una hace 1 request API (sin contar assets) |
+| **CPU** 10 ms por request/cron | Cron horario: parse INA+clima ~**5–8 ms** CPU (medido/estimado: stringify snapshot ~0,05 ms, parse INA ~1–2 ms); crons livianos noticias/prefectura ~**2–4 ms** + rebuild snapshot | Holgura si no se agrupan más fuentes por corrida |
+| **Subrequests** 50/invocación | Cron horario: ~**9** fetch (2 INA + 6 Open-Meteo + 1 Yacyretá); noticias: **3** RSS/sitemap | OK |
+| **Cron Triggers** 5/cuenta | **4** configurados | 1 libre |
+| **D1 filas leídas** 5 M/día | Visita: **1** fila (`app_snapshot`); crons rebuild ~**~180** filas × **~145** rebuilds ≈ **26 000**/día | **≫** margen |
+| **D1 filas escritas** 100 000/día | Crons + upserts + 1 snapshot write/cron | Bajo cientos–miles/día |
+| **D1 almacenamiento** 5 GB total | Snapshot **~25–35 KB** + tablas auxiliares \< 5 MB | Despreciable |
+
+**Por visita típica (SPA cargada):** 0 requests Worker por JS/CSS (assets gratis); **1** request Worker al snapshot; **1** fila D1 leída. Mapa: tiles OpenFreeMap y NASA GIBS van **directo del navegador** al proveedor (no pasan por nuestro Worker).
+
+### APIs externas (llamadas desde crons, no desde el usuario)
+
+| API | Términos | Llamadas/día estimadas |
+| --- | --- | --- |
+| INA WFS (alturas + pronóstico) | Público | **50** (24/h + 1 diario) |
+| Prefectura HTML | Sitio público | **48** (cada 30 min) |
+| Open-Meteo | [No comercial](https://open-meteo.com/en/terms), sin ads en el sitio | **144** (6 ciudades × 24/h) — bajar ciudades si hiciera falta |
+| Yacyretá RSS | RSS público | **24** |
+| Medios RSS/sitemap (12 fuentes) | Sindicación | **36** fetches (3 medios × 12 corridas/h) |
+| OpenFreeMap | [ToS](https://openfreemap.org/tos/) | **0** desde Worker; tiles desde cliente |
+| NASA GIBS | Atribución NASA | **0** desde Worker; tiles opcionales desde cliente |
 
 ## Tests y calidad
 

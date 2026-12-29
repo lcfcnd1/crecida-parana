@@ -1,36 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { EstacionFeature, MetaResponse, Noticia } from './api';
-import {
-  fetchClima,
-  fetchEstacionDetalle,
-  fetchEstaciones,
-  fetchMeta,
-  fetchNoticias,
-  fetchRepresas,
-  type PronosticoIna,
-} from './api';
+import type { AppSnapshotPayload } from '../../shared/snapshot';
+import { pronosticoForEstacion } from './api';
 import { IconInfo, IconLayers, IconMap, IconNews } from './components/Icons';
 import { MapView } from './components/MapView';
 import { NewsList } from './components/NewsList';
 import { StationDetail } from './components/StationDetail';
+import { useAppSnapshot } from './useAppSnapshot';
 
 type Tab = 'mapa' | 'noticias' | 'info';
 
 export function App() {
+  const { loading, snapshot, banner, stale, kind } = useAppSnapshot();
   const [tab, setTab] = useState<Tab>('mapa');
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [estaciones, setEstaciones] = useState<EstacionFeature[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [meta, setMeta] = useState<MetaResponse | null>(null);
-  const [noticias, setNoticias] = useState<Noticia[]>([]);
-  const [clima, setClima] = useState<unknown[]>([]);
-  const [represas, setRepresas] = useState<unknown[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [newsError, setNewsError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [newsLoading, setNewsLoading] = useState(false);
   const [satelliteOn, setSatelliteOn] = useState(false);
-  const [pronostico, setPronostico] = useState<PronosticoIna | null>(null);
+
+  const estaciones = snapshot?.estaciones ?? [];
+
+  useEffect(() => {
+    if (selectedId == null && estaciones.length) {
+      const corr = estaciones.find((f) => f.properties.nombre === 'Corrientes');
+      setSelectedId(corr?.properties.seriesId ?? estaciones[0].properties.seriesId);
+    }
+  }, [estaciones, selectedId]);
 
   const onSelect = useCallback((id: number) => {
     setSelectedId(id);
@@ -38,55 +31,40 @@ export function App() {
     setTab('mapa');
   }, []);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [m, e] = await Promise.all([fetchMeta(), fetchEstaciones()]);
-        setMeta(m);
-        setEstaciones(e.features ?? []);
-        const corr = e.features?.find((f) => f.properties.nombre === 'Corrientes');
-        if (corr) setSelectedId(corr.properties.seriesId);
-      } catch {
-        setLoadError('No se pudieron cargar los datos del servidor.');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (tab !== 'noticias' && tab !== 'info') return;
-    (async () => {
-      setNewsLoading(true);
-      try {
-        const [n, c, r] = await Promise.all([fetchNoticias(), fetchClima(), fetchRepresas()]);
-        setNoticias(n.noticias);
-        setClima((c as { ciudades: unknown[] }).ciudades ?? []);
-        setRepresas((r as { represas: unknown[] }).represas ?? []);
-        setNewsError(null);
-      } catch {
-        setNewsError('Error de red');
-      } finally {
-        setNewsLoading(false);
-      }
-    })();
-  }, [tab]);
-
   const selected = estaciones.find((e) => e.properties.seriesId === selectedId) ?? null;
+  const pronostico =
+    snapshot && selected
+      ? pronosticoForEstacion(
+          snapshot.pronosticosPorSeriesId,
+          snapshot.pronosticosPorNombre,
+          selected.properties.seriesId,
+          selected.properties.nombre,
+        )
+      : null;
 
-  useEffect(() => {
-    if (selectedId == null) {
-      setPronostico(null);
-      return;
-    }
-    fetchEstacionDetalle(selectedId)
-      .then((d) => setPronostico(d.pronostico))
-      .catch(() => setPronostico(null));
-  }, [selectedId]);
+  const showMap = !loading || estaciones.length > 0;
+  const fatal = !loading && !snapshot && (kind === 'quota' || kind === 'offline' || kind === 'error');
 
   const panelContent = () => {
-    if (tab === 'noticias') return <NewsList noticias={noticias} loading={newsLoading} error={newsError} />;
-    if (tab === 'info') return <InfoPanel meta={meta} clima={clima} represas={represas} loading={newsLoading} />;
+    if (!snapshot && fatal) {
+      return (
+        <article className="card">
+          <h2>Servicio limitado</h2>
+          <p>{banner ?? 'No hay datos disponibles en este momento.'}</p>
+          <p className="meta">
+            Consultá el{' '}
+            <a href="https://alerta.ina.gob.ar/pub/mapa" target="_blank" rel="noopener noreferrer">
+              mapa oficial del INA
+            </a>
+            .
+          </p>
+        </article>
+      );
+    }
+    if (tab === 'noticias') {
+      return <NewsList noticias={snapshot?.noticias ?? []} loading={loading && !snapshot} error={null} />;
+    }
+    if (tab === 'info') return <InfoPanel snapshot={snapshot} loading={loading && !snapshot} />;
     return <StationDetail estacion={selected} pronostico={pronostico} />;
   };
 
@@ -107,16 +85,22 @@ export function App() {
       <div className="map-region">
         <header className="top-app-bar">
           <h1>Crecida del Paraná</h1>
-          {meta && (
-            <span className="meta" title={meta.aviso}>
+          {snapshot && (
+            <span className="meta" title={snapshot.meta.aviso}>
               No oficial · INA/PNA
             </span>
           )}
         </header>
-        {loading ? (
+        {banner && (
+          <div className="quota-banner" role="status">
+            {banner}
+            {stale ? ' Los datos pueden estar desactualizados.' : ''}
+          </div>
+        )}
+        {!showMap ? (
           <div className="state-box">Cargando mapa y estaciones…</div>
-        ) : loadError ? (
-          <div className="state-box">{loadError}</div>
+        ) : fatal && !estaciones.length ? (
+          <div className="state-box">{banner}</div>
         ) : (
           <MapView estaciones={estaciones} selectedId={selectedId} onSelect={onSelect} satelliteOn={satelliteOn} />
         )}
@@ -179,23 +163,13 @@ function NavBtn({
   );
 }
 
-function InfoPanel({
-  meta,
-  clima,
-  represas,
-  loading,
-}: {
-  meta: MetaResponse | null;
-  clima: unknown[];
-  represas: unknown[];
-  loading: boolean;
-}) {
+function InfoPanel({ snapshot, loading }: { snapshot: AppSnapshotPayload | null; loading: boolean }) {
   return (
     <div>
       <article className="card">
         <h2>Aviso importante</h2>
         <p className="disclaimer" style={{ margin: 0 }}>
-          {meta?.aviso ??
+          {snapshot?.meta.aviso ??
             'Sitio no oficial. Consultá siempre las alertas del INA, Prefectura Naval y Defensa Civil antes de tomar decisiones.'}
         </p>
         <ul style={{ paddingLeft: 18, marginTop: 12 }}>
@@ -222,9 +196,9 @@ function InfoPanel({
         <>
           <article className="card">
             <h2>Clima ribereño</h2>
-            <p className="meta">Open-Meteo · uso no comercial · sin publicidad en este sitio</p>
-            {(clima as { nombre: string; dias: { fecha: string; lluviaMm: number; probMax: number }[] }[]).map((c) => (
-              <p key={c.nombre}>
+            <p className="meta">Open-Meteo · uso no comercial · snapshot {snapshot?.generatedAt?.slice(0, 16)}</p>
+            {snapshot?.clima.map((c) => (
+              <p key={c.ciudadId}>
                 <strong>{c.nombre}:</strong>{' '}
                 {c.dias?.map((d) => `${d.fecha.slice(5)} ${d.lluviaMm}mm (${d.probMax}%)`).join(' · ')}
               </p>
@@ -232,24 +206,22 @@ function InfoPanel({
           </article>
           <article className="card">
             <h2>Represas</h2>
-            {(represas as { nombre: string; titulo?: string; resumen?: string; url?: string; fuente: string; actualizado_en: string }[]).map(
-              (r) => (
-                <div key={r.nombre} style={{ marginBottom: 12 }}>
-                  <strong>{r.nombre}</strong> <span className="meta">({r.fuente})</span>
-                  <p>{r.titulo ?? r.resumen}</p>
-                  {r.url && (
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">
-                      Fuente original
-                    </a>
-                  )}
-                  <p className="meta">Actualizado: {r.actualizado_en}</p>
-                </div>
-              ),
-            )}
+            {snapshot?.represas.map((r) => (
+              <div key={r.id} style={{ marginBottom: 12 }}>
+                <strong>{r.nombre}</strong> <span className="meta">({r.fuente})</span>
+                <p>{r.titulo ?? r.resumen}</p>
+                {r.url && (
+                  <a href={r.url} target="_blank" rel="noopener noreferrer">
+                    Fuente original
+                  </a>
+                )}
+                <p className="meta">Actualizado: {r.actualizadoEn}</p>
+              </div>
+            ))}
           </article>
           <article className="card">
             <h2>Última actualización por fuente</h2>
-            {meta?.fuentes?.map((f) => (
+            {snapshot?.meta.fuentes.map((f) => (
               <p key={f.fuente} className="meta">
                 {f.fuente}: {f.estado} — {f.actualizado_en}
                 {f.mensaje ? ` (${f.mensaje})` : ''}

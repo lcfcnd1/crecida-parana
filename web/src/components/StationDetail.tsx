@@ -94,10 +94,10 @@ export function StationDetail({
         <>
           <h3 style={{ margin: '12px 0 4px', font: 'var(--md-sys-typescale-title-medium)' }}>Pronóstico semanal (INA)</h3>
           <p className="meta">
-            Emisión: {pronostico.fecha_emision?.slice(0, 10) ?? '—'} · bandas inferior / media / superior (m)
+            Emisión: {(pronostico.fecha_emision ?? undefined)?.slice(0, 10) ?? '—'} · bandas inferior / media / superior (m)
           </p>
           <ul style={{ paddingLeft: 18, margin: 0 }}>
-            {parsePronoBands(pronostico.timeseries_json).map((b) => (
+            {parsePronoBands(pronostico.timeseries_json ?? undefined).map((b) => (
               <li key={b.fecha}>
                 {b.fecha}: {b.inferior.toFixed(2)} – {b.medio.toFixed(2)} – {b.superior.toFixed(2)}
               </li>
