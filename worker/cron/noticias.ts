@@ -1,0 +1,61 @@
+import { FEED_SOURCES } from '../../shared/constants';
+import { dedupeFeedItems, prepareFeedItem } from '../../shared/feed-filter';
+import { parseRssFeed } from '../../shared/rss';
+import { parseNewsSitemap } from '../../shared/sitemap-news';
+import type { Env } from '../env';
+import { getCronState, setCronState, setFuenteMeta } from '../db/meta';
+
+const BATCH_SIZE = 3;
+
+export async function cronNoticias(env: Env) {
+  const ua = env.USER_AGENT;
+  const now = new Date().toISOString();
+  const batchStr = (await getCronState(env.DB, 'feed_batch')) ?? '0';
+  let batch = Number.parseInt(batchStr, 10);
+  if (!Number.isFinite(batch)) batch = 0;
+
+  const totalBatches = Math.ceil(FEED_SOURCES.length / BATCH_SIZE);
+  const start = (batch % totalBatches) * BATCH_SIZE;
+  const slice = FEED_SOURCES.slice(start, start + BATCH_SIZE);
+
+  const prepared: ReturnType<typeof prepareFeedItem>[] = [];
+  let okCount = 0;
+
+  for (const src of slice) {
+    try {
+      const res = await fetch(src.url, { headers: { 'User-Agent': ua } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const raw =
+        src.kind === 'rss' ? parseRssFeed(text, src.medio) : parseNewsSitemap(text, src.medio);
+      for (const item of raw) {
+        const p = prepareFeedItem(item);
+        if (p) prepared.push(p);
+      }
+      okCount++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await setFuenteMeta(env.DB, `feed:${src.medio}`, 'error', msg);
+    }
+  }
+
+  const unique = dedupeFeedItems(prepared.filter((p): p is NonNullable<typeof p> => p !== null));
+
+  for (const item of unique) {
+    await env.DB.prepare(
+      `INSERT INTO noticias (url, titulo, titulo_norm, bajada, medio, publicado_en)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET titulo = excluded.titulo, bajada = excluded.bajada, publicado_en = excluded.publicado_en`,
+    )
+      .bind(item.url, item.titulo, item.tituloNorm, item.bajada ?? null, item.medio, item.publicadoEn ?? null)
+      .run();
+  }
+
+  await setCronState(env.DB, 'feed_batch', String((batch + 1) % totalBatches));
+  await setFuenteMeta(
+    env.DB,
+    'noticias',
+    okCount ? 'ok' : 'error',
+    `Lote ${batch + 1}/${totalBatches}: ${unique.length} ítems filtrados`,
+  );
+}
