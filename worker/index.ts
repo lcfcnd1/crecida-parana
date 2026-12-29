@@ -1,4 +1,5 @@
 import { createApi } from './api';
+import { isDevScheduledEnabled } from './dev-scheduled';
 import type { Env } from './env';
 import { handleScheduled } from './scheduled';
 
@@ -12,7 +13,13 @@ export default {
       return api.fetch(request, env, ctx);
     }
 
-    if (url.pathname === '/__scheduled' && request.method === 'GET') {
+    if (url.pathname === '/__scheduled') {
+      if (!isDevScheduledEnabled(env)) {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (request.method !== 'GET') {
+        return new Response('Method Not Allowed', { status: 405 });
+      }
       const cron = url.searchParams.get('cron') ?? '0 * * * *';
       await handleScheduled({ cron }, env, ctx);
       return new Response(`scheduled ok: ${cron}`);

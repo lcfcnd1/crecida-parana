@@ -37,7 +37,12 @@ function createMockDb() {
             return { results: stores.estaciones_ina };
           }
           if (s.includes('from fuente_meta')) return { results: [] };
-          if (s.includes('from noticias')) return { results: [] };
+          if (s.includes('from noticias')) {
+            if (!s.includes('order by orden_en desc')) {
+              throw new Error('noticias debe ordenar por orden_en con índice');
+            }
+            return { results: [] };
+          }
           return { results: [] };
         },
         async first() {
@@ -72,6 +77,11 @@ describe('API routes', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean };
     expect(body.ok).toBe(true);
+  });
+
+  it('GET /api/noticias usa orden_en indexado', async () => {
+    const res = await app.request('/api/noticias?limit=10', {}, env);
+    expect(res.status).toBe(200);
   });
 
   it('GET /api/estaciones devuelve GeoJSON', async () => {

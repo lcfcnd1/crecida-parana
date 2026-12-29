@@ -50,6 +50,7 @@ No se usa Google News RSS ni X.
 
 ```bash
 npm ci
+cp .dev.vars.example .dev.vars   # habilita /__scheduled solo en local
 npm run db:migrate:local
 npm run build
 npm run worker:dev
@@ -61,12 +62,20 @@ En otra terminal (opcional, solo UI con proxy API):
 npm run dev
 ```
 
-Disparar crons a mano en dev:
+Disparar crons a mano **solo con `wrangler dev` y `.dev.vars`** (en producción `/__scheduled` responde 404):
 
 ```bash
 curl "http://127.0.0.1:8787/__scheduled?cron=0%20*%20*%20*%20*"
 curl "http://127.0.0.1:8787/__scheduled?cron=5,25,45%20*%20*%20*%20*"
 ```
+
+### Primera carga de datos tras el deploy (sin endpoint público)
+
+En producción los crons corren solos (`0 * * * *` INA/clima, `5,25,45` noticias, etc.). Opciones si no querés esperar al próximo disparo:
+
+1. **Dashboard de Cloudflare** → Workers → `crecida-parana` → *Triggers* → ejecutar el cron deseado (“Test trigger” / ejecución manual según la UI actual).
+2. **Desde tu máquina contra la base remota** (sin exponer un HTTP público): `npx wrangler dev --remote` con `.dev.vars`, y los mismos `curl` de arriba a `127.0.0.1` (solo afecta tu sesión de dev remota, no abre `/__scheduled` en `*.workers.dev`).
+3. **Esperar** al siguiente minuto configurado en `wrangler.jsonc` (máx. ~1 h para INA).
 
 ## Migraciones y deploy
 
@@ -90,6 +99,12 @@ curl "http://127.0.0.1:8787/__scheduled?cron=5,25,45%20*%20*%20*%20*"
    ```bash
    npm run deploy
    ```
+
+4. Aplicar la migración `0002_noticias_orden_en.sql` en remoto si aún no corriste `db:migrate:remote` después de este cambio.
+
+### Retención de noticias en D1
+
+El cron de noticias poda filas con más de **21 días** y mantiene como máximo **450** notas (índice `orden_en DESC`). La API lista como máximo **80** por request usando ese índice.
 
 ## Tests y calidad
 

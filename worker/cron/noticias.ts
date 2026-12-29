@@ -1,5 +1,7 @@
 import { FEED_SOURCES } from '../../shared/constants';
 import { dedupeFeedItems, prepareFeedItem } from '../../shared/feed-filter';
+import { noticiaOrdenEn } from '../../shared/noticias-db';
+import { pruneNoticias } from '../db/noticias-cleanup';
 import { parseRssFeed } from '../../shared/rss';
 import { parseNewsSitemap } from '../../shared/sitemap-news';
 import type { Env } from '../env';
@@ -42,20 +44,34 @@ export async function cronNoticias(env: Env) {
   const unique = dedupeFeedItems(prepared.filter((p): p is NonNullable<typeof p> => p !== null));
 
   for (const item of unique) {
+    const ordenEn = noticiaOrdenEn(item.publicadoEn, now);
     await env.DB.prepare(
-      `INSERT INTO noticias (url, titulo, titulo_norm, bajada, medio, publicado_en)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(url) DO UPDATE SET titulo = excluded.titulo, bajada = excluded.bajada, publicado_en = excluded.publicado_en`,
+      `INSERT INTO noticias (url, titulo, titulo_norm, bajada, medio, publicado_en, orden_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET
+         titulo = excluded.titulo,
+         bajada = excluded.bajada,
+         publicado_en = excluded.publicado_en,
+         orden_en = excluded.orden_en`,
     )
-      .bind(item.url, item.titulo, item.tituloNorm, item.bajada ?? null, item.medio, item.publicadoEn ?? null)
+      .bind(
+        item.url,
+        item.titulo,
+        item.tituloNorm,
+        item.bajada ?? null,
+        item.medio,
+        item.publicadoEn ?? null,
+        ordenEn,
+      )
       .run();
   }
 
+  const pruned = await pruneNoticias(env.DB, new Date(now));
   await setCronState(env.DB, 'feed_batch', String((batch + 1) % totalBatches));
   await setFuenteMeta(
     env.DB,
     'noticias',
     okCount ? 'ok' : 'error',
-    `Lote ${batch + 1}/${totalBatches}: ${unique.length} ítems filtrados`,
+    `Lote ${batch + 1}/${totalBatches}: ${unique.length} ítems; poda −${pruned.deletedByAge} antiguas, −${pruned.deletedByCap} por tope`,
   );
 }

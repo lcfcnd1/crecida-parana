@@ -127,7 +127,7 @@ export function createApi() {
     const limit = Math.min(Number(c.req.query('limit') ?? 40), 80);
     const { results } = await c.env.DB.prepare(
       `SELECT id, titulo, bajada, medio, publicado_en, url FROM noticias
-       ORDER BY COALESCE(publicado_en, creado_en) DESC LIMIT ?`,
+       ORDER BY orden_en DESC LIMIT ?`,
     )
       .bind(limit)
       .all();

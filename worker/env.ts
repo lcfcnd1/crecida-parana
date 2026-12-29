@@ -3,4 +3,6 @@ export interface Env {
   ASSETS: Fetcher;
   SITE_NAME: string;
   USER_AGENT: string;
+  /** Solo en `.dev.vars` local: habilita GET /__scheduled */
+  ENABLE_DEV_SCHEDULED?: string;
 }
