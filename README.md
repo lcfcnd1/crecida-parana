@@ -73,13 +73,43 @@ curl "http://127.0.0.1:8787/__scheduled?cron=0%20*%20*%20*%20*"
 curl "http://127.0.0.1:8787/__scheduled?cron=5,25,45%20*%20*%20*%20*"
 ```
 
-### Primera carga de datos tras el deploy (sin endpoint público)
+### Disparo manual en producción (medir CPU en Observability)
 
-En producción los crons corren solos (`0 * * * *` INA/clima, `5,25,45` noticias, etc.). Opciones si no querés esperar al próximo disparo:
+Tras cada deploy podés ejecutar **cada tarea de cron en su propia invocación** (mismo código que los Cron Triggers) sin esperar los horarios.
 
-1. **Dashboard de Cloudflare** → Workers → `crecida-parana` → *Triggers* → ejecutar el cron deseado (“Test trigger” / ejecución manual según la UI actual).
-2. **Desde tu máquina contra la base remota** (sin exponer un HTTP público): `npx wrangler dev --remote` con `.dev.vars`, y los mismos `curl` de arriba a `127.0.0.1` (solo afecta tu sesión de dev remota, no abre `/__scheduled` en `*.workers.dev`).
-3. **Esperar** al siguiente minuto configurado en `wrangler.jsonc` (máx. ~1 h para INA).
+1. Configurá un secreto largo y aleatorio (solo una vez por entorno):
+
+   ```bash
+   npx wrangler secret put CRON_TRIGGER_TOKEN
+   ```
+
+2. Dispará las cuatro tareas en secuencia (el token va en la variable de entorno, **nunca** en la URL ni en logs):
+
+   ```bash
+   export CRON_TRIGGER_TOKEN='…'   # el mismo valor que cargaste con wrangler
+   ./scripts/trigger-crons.sh https://crecida-parana.lcfcndw.workers.dev
+   ```
+
+   O una tarea suelta:
+
+   ```bash
+   curl -sS -X POST "https://…workers.dev/__cron/ina-alturas" \
+     -H "Authorization: Bearer $CRON_TRIGGER_TOKEN" \
+     -H "Accept: application/json"
+   ```
+
+| Ruta (`POST` solo) | Cron equivalente | Tarea |
+| --- | --- | --- |
+| `/__cron/ina-alturas` | `0 * * * *` | INA alturas |
+| `/__cron/ina-pronostico` | `15 * * * *` | INA pronóstico + PDF |
+| `/__cron/clima-represas` | `30 * * * *` | Open-Meteo + Yacyretá |
+| `/__cron/noticias` | `5,25,45 * * * *` | noticias (rotación normal) |
+
+Sin secreto configurado o con `Authorization` inválido: **404** (no revela el endpoint). `GET` con token válido: **405**. Misma tarea manual otra vez en menos de **60 s**: **429**.
+
+En **Workers Observability** filtrá por ruta `/__cron/…` justo después del deploy; cada respuesta JSON incluye `task`, `ok` y el estado en `fuentes` (mensaje de `fuente_meta`).
+
+Los crons automáticos siguen corriendo en los horarios de `wrangler.jsonc`.
 
 ## Migraciones y deploy
 

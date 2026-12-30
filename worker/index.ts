@@ -1,4 +1,5 @@
 import { createApi } from './api';
+import { tryHandleCronTrigger } from './cron-trigger';
 import { isDevScheduledEnabled } from './dev-scheduled';
 import type { Env } from './env';
 import { handleScheduled } from './scheduled';
@@ -12,6 +13,9 @@ export default {
     if (url.pathname.startsWith('/api/')) {
       return api.fetch(request, env, ctx);
     }
+
+    const cronTrigger = await tryHandleCronTrigger(request, env, url);
+    if (cronTrigger) return cronTrigger;
 
     if (url.pathname === '/__scheduled') {
       if (!isDevScheduledEnabled(env)) {

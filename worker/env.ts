@@ -5,4 +5,6 @@ export interface Env {
   USER_AGENT: string;
   /** Solo en `.dev.vars` local: habilita GET /__scheduled */
   ENABLE_DEV_SCHEDULED?: string;
+  /** Secreto de producción: `wrangler secret put CRON_TRIGGER_TOKEN` */
+  CRON_TRIGGER_TOKEN?: string;
 }
