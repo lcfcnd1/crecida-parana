@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppSnapshotPayload } from '../../shared/snapshot';
 import { pronosticoForEstacion } from './api';
-import { IconInfo, IconLayers, IconMap, IconNews } from './components/Icons';
+import { IconInfo, IconMap, IconNews } from './components/Icons';
 import { MapView } from './components/MapView';
 import { NewsList } from './components/NewsList';
 import { StationDetail } from './components/StationDetail';
@@ -14,12 +14,11 @@ export function App() {
   const [tab, setTab] = useState<Tab>('mapa');
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [satelliteOn, setSatelliteOn] = useState(false);
 
   const estaciones = snapshot?.estaciones ?? [];
 
   useEffect(() => {
-    if (selectedId == null && estaciones.length) {
+    if (estaciones.length && !estaciones.some((e) => e.properties.seriesId === selectedId)) {
       const corr = estaciones.find((f) => f.properties.nombre === 'Corrientes');
       setSelectedId(corr?.properties.seriesId ?? estaciones[0].properties.seriesId);
     }
@@ -41,6 +40,11 @@ export function App() {
           selected.properties.nombre,
         )
       : null;
+
+  const navigate = (next: Tab) => {
+    setTab(next);
+    setSheetExpanded(next !== 'mapa');
+  };
 
   const showMap = !loading || estaciones.length > 0;
   const fatal = !loading && !snapshot && (kind === 'quota' || kind === 'offline' || kind === 'error');
@@ -70,73 +74,124 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <nav className="nav-rail" aria-label="Navegación principal">
-        <NavBtn label="Mapa" current={tab === 'mapa'} onClick={() => setTab('mapa')}>
-          <IconMap />
-        </NavBtn>
-        <NavBtn label="Noticias" current={tab === 'noticias'} onClick={() => setTab('noticias')}>
-          <IconNews />
-        </NavBtn>
-        <NavBtn label="Info" current={tab === 'info'} onClick={() => setTab('info')}>
-          <IconInfo />
-        </NavBtn>
-      </nav>
-
-      <div className="map-region">
-        <header className="top-app-bar">
+      <header className="top-app-bar">
+        <div>
+          <p className="eyebrow">MONITOREO DEL RÍO</p>
           <h1>Crecida del Paraná</h1>
-          {snapshot && (
-            <span className="meta" title={snapshot.meta.aviso}>
-              No oficial · INA
-            </span>
-          )}
-        </header>
-        {banner && (
-          <div className="quota-banner" role="status">
-            {banner}
-            {stale ? ' Los datos pueden estar desactualizados.' : ''}
-          </div>
-        )}
-        {!showMap ? (
-          <div className="state-box">Cargando mapa y estaciones…</div>
-        ) : fatal && !estaciones.length ? (
-          <div className="state-box">{banner}</div>
-        ) : (
-          <MapView estaciones={estaciones} selectedId={selectedId} onSelect={onSelect} satelliteOn={satelliteOn} />
-        )}
-        <div className="fab-layer">
-          <button
-            type="button"
-            className="btn-filled"
-            aria-pressed={satelliteOn}
-            onClick={() => setSatelliteOn((v) => !v)}
-          >
-            <IconLayers /> {satelliteOn ? 'Ocultar satélite' : 'VIIRS NASA'}
-          </button>
         </div>
-        <div className="bottom-sheet" data-expanded={sheetExpanded || tab !== 'mapa'}>
+        <span className="source-badge">Datos INA</span>
+      </header>
+      <div className="workspace">
+        <nav className="nav-rail" aria-label="Navegación principal">
+          <NavBtn label="Mapa" current={tab === 'mapa'} onClick={() => navigate('mapa')}>
+            <IconMap />
+          </NavBtn>
+          <NavBtn label="Noticias" current={tab === 'noticias'} onClick={() => navigate('noticias')}>
+            <IconNews />
+          </NavBtn>
+          <NavBtn label="Info" current={tab === 'info'} onClick={() => navigate('info')}>
+            <IconInfo />
+          </NavBtn>
+        </nav>
+
+        <main className="map-region" aria-label="Mapa de estaciones">
+          {banner && (
+            <div className="quota-banner" role="status">
+              {banner}
+              {stale ? ' Los datos pueden estar desactualizados.' : ''}
+            </div>
+          )}
+          {!showMap ? (
+            <div className="state-box">Cargando mapa y estaciones…</div>
+          ) : fatal && !estaciones.length ? (
+            <div className="state-box">{banner}</div>
+          ) : (
+            <MapView estaciones={estaciones} selectedId={selectedId} onSelect={onSelect} />
+          )}
+          <div className="map-legend" aria-label="Niveles de las estaciones">
+            <span className="legend-normal">Normal</span>
+            <span className="legend-alerta">Alerta</span>
+            <span className="legend-evacuacion">Evacuación</span>
+            <span>Sin clasificación</span>
+          </div>
+        </main>
+        <aside className="detail-panel" data-expanded={sheetExpanded} aria-label="Consulta de datos">
           <button
             type="button"
             className="sheet-handle"
-            aria-label={sheetExpanded ? 'Contraer panel' : 'Expandir panel'}
+            aria-expanded={sheetExpanded}
+            aria-controls="panel-content"
             onClick={() => setSheetExpanded((v) => !v)}
-          />
-          <div className="sheet-content">{panelContent()}</div>
-        </div>
+          >
+            <span className="drag-indicator" />
+            {sheetExpanded
+              ? 'Contraer'
+              : tab === 'mapa'
+                ? (selected?.properties.nombre ?? 'Ver estaciones')
+                : tab === 'noticias'
+                  ? 'Ver noticias'
+                  : 'Ver información'}
+            <span aria-hidden="true">{sheetExpanded ? '⌄' : '⌃'}</span>
+          </button>
+          <div id="panel-content" className="panel-content">
+            {tab === 'mapa' && (
+              <div className="station-picker">
+                <label htmlFor="station-select">Consultar estación</label>
+                <select
+                  id="station-select"
+                  value={selectedId ?? ''}
+                  disabled={!estaciones.length}
+                  onChange={(event) => onSelect(Number(event.target.value))}
+                >
+                  {!estaciones.length && (
+                    <option value="">{loading ? 'Cargando estaciones…' : 'Sin estaciones disponibles'}</option>
+                  )}
+                  {[...estaciones]
+                    .sort((a, b) => a.properties.nombre.localeCompare(b.properties.nombre, 'es'))
+                    .map((e) => (
+                      <option key={e.properties.seriesId} value={e.properties.seriesId}>
+                        {e.properties.nombre}
+                      </option>
+                    ))}
+                </select>
+                <p className="meta">{estaciones.length} estaciones · Actualización cada 10 min</p>
+              </div>
+            )}
+            {loading && !snapshot ? (
+              <div className="state-box" role="status">
+                Cargando datos del río…
+              </div>
+            ) : (
+              panelContent()
+            )}
+          </div>
+        </aside>
       </div>
-
-      <aside className="side-panel" aria-label="Detalle">
-        <div style={{ padding: 16, overflowY: 'auto', flex: 1 }}>{panelContent()}</div>
-      </aside>
+      <footer className="official-notice">
+        <span>
+          <strong>Sitio no oficial.</strong> Antes de tomar decisiones, consultá las fuentes oficiales:
+        </span>
+        <div className="official-links">
+          <a href="https://alerta.ina.gob.ar/pub/mapa" target="_blank" rel="noopener noreferrer">
+            INA
+          </a>
+          <a href="https://contenidosweb.prefecturanaval.gob.ar/alturas/" target="_blank" rel="noopener noreferrer">
+            Prefectura
+          </a>
+          <a href="https://www.argentina.gob.ar/interior/defensa-civil" target="_blank" rel="noopener noreferrer">
+            Defensa Civil
+          </a>
+        </div>
+      </footer>
 
       <nav className="nav-bar" aria-label="Navegación inferior">
-        <NavBtn label="Mapa" current={tab === 'mapa'} onClick={() => setTab('mapa')}>
+        <NavBtn label="Mapa" current={tab === 'mapa'} onClick={() => navigate('mapa')}>
           <IconMap />
         </NavBtn>
-        <NavBtn label="Noticias" current={tab === 'noticias'} onClick={() => setTab('noticias')}>
+        <NavBtn label="Noticias" current={tab === 'noticias'} onClick={() => navigate('noticias')}>
           <IconNews />
         </NavBtn>
-        <NavBtn label="Info" current={tab === 'info'} onClick={() => setTab('info')}>
+        <NavBtn label="Info" current={tab === 'info'} onClick={() => navigate('info')}>
           <IconInfo />
         </NavBtn>
       </nav>
@@ -157,7 +212,7 @@ function NavBtn({
 }) {
   return (
     <button type="button" className="nav-destination" aria-current={current ? 'page' : undefined} onClick={onClick}>
-      {children}
+      <span className="nav-icon">{children}</span>
       {label}
     </button>
   );

@@ -9,15 +9,9 @@ export interface MapViewProps {
   estaciones: EstacionFeature[];
   selectedId: number | null;
   onSelect: (seriesId: number) => void;
-  satelliteOn: boolean;
 }
 
-function gibsDate(): string {
-  const d = new Date();
-  return d.toISOString().slice(0, 10);
-}
-
-export function MapView({ estaciones, selectedId, onSelect, satelliteOn }: MapViewProps) {
+export function MapView({ estaciones, selectedId, onSelect }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const estacionesRef = useRef(estaciones);
@@ -47,6 +41,8 @@ export function MapView({ estaciones, selectedId, onSelect, satelliteOn }: MapVi
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-right');
     mapRef.current = map;
+    const resizeObserver = new ResizeObserver(() => map.resize());
+    resizeObserver.observe(containerRef.current);
 
     map.on('load', () => {
       map.addSource('estaciones', {
@@ -82,23 +78,6 @@ export function MapView({ estaciones, selectedId, onSelect, satelliteOn }: MapVi
         minzoom: 7,
       });
 
-      map.addSource('gibs-viirs', {
-        type: 'raster',
-        tiles: [
-          `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${gibsDate()}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
-        ],
-        tileSize: 256,
-        maxzoom: 9,
-        attribution: 'NASA GIBS',
-      });
-      map.addLayer({
-        id: 'gibs-viirs-layer',
-        type: 'raster',
-        source: 'gibs-viirs',
-        layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 0.65 },
-      });
-
       pushEstaciones(map);
 
       map.on('click', 'estaciones-circles', (e) => {
@@ -115,6 +94,7 @@ export function MapView({ estaciones, selectedId, onSelect, satelliteOn }: MapVi
     });
 
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
     };
@@ -132,18 +112,16 @@ export function MapView({ estaciones, selectedId, onSelect, satelliteOn }: MapVi
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.getLayer('gibs-viirs-layer')) return;
-    map.setLayoutProperty('gibs-viirs-layer', 'visibility', satelliteOn ? 'visible' : 'none');
-  }, [satelliteOn]);
-
-  useEffect(() => {
-    const map = mapRef.current;
     if (!map || selectedId == null) return;
-    const f = estaciones.find((e) => e.properties.seriesId === selectedId);
+    const f = estacionesRef.current.find((e) => e.properties.seriesId === selectedId);
     if (f) {
-      map.flyTo({ center: f.geometry.coordinates, zoom: 8.5, duration: 800 });
+      map.flyTo({
+        center: f.geometry.coordinates,
+        zoom: 8.5,
+        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 800,
+      });
     }
-  }, [selectedId, estaciones]);
+  }, [selectedId]);
 
   return <div id="map" ref={containerRef} role="application" aria-label="Mapa de alturas del Paraná" />;
 }

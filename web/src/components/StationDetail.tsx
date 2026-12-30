@@ -80,19 +80,32 @@ export function StationDetail({
     <article className="card">
       <h2>{p.nombre}</h2>
       <div className="chip-row">
-        <span className={`chip ${p.nivel}`}>{p.nivel === 'evacuacion' ? 'Evacuación' : p.nivel === 'alerta' ? 'Alerta' : 'Estado'}</span>
+        <span className={`chip ${p.nivel}`}>
+          {p.nivel === 'evacuacion'
+            ? 'Evacuación'
+            : p.nivel === 'alerta'
+              ? 'Alerta'
+              : p.nivel === 'normal'
+                ? 'Normal'
+                : 'Sin clasificación'}
+        </span>
         <span className="chip">{tendenciaLabel(p.tendencia)}</span>
       </div>
-      <p>
-        <strong>{p.valor?.toFixed(2)} m</strong> — lectura INA {p.fechaFormat ?? ''}
+      <p className="water-level">
+        {Number.isFinite(p.valor) ? p.valor.toFixed(2) : '—'} <span>m</span>
       </p>
+      <p className="meta">Lectura INA · {p.fechaFormat ?? 'Fecha no disponible'}</p>
       <p className="meta">
         Alerta: {p.alerta ?? '—'} m · Evacuación: {p.evacuacion ?? '—'} m
       </p>
       {serie.length > 0 && (
         <>
           <p className="meta">Últimos 7 días (INA)</p>
-          <div className="chart-bars" aria-hidden>
+          <div
+            className="chart-bars"
+            role="img"
+            aria-label={`Alturas recientes en metros, de la más antigua a la más reciente: ${serie.join(', ')}`}
+          >
             {serie.map((v, i) => (
               <span key={i} style={{ height: `${((v - min) / span) * 100}%` }} title={`${v} m`} />
             ))}
@@ -102,9 +115,17 @@ export function StationDetail({
       <p className="meta">Actualizado: {p.actualizadoEn ?? 'sin datos'}</p>
       {pronostico && (
         <>
-          <h3 style={{ margin: '12px 0 4px', font: 'var(--md-sys-typescale-title-medium)' }}>Pronóstico semanal (INA)</h3>
+          <h3
+            style={{
+              margin: '12px 0 4px',
+              font: 'var(--md-sys-typescale-title-medium)',
+            }}
+          >
+            Pronóstico semanal (INA)
+          </h3>
           <p className="meta">
-            Emisión: {(pronostico.fecha_emision ?? undefined)?.slice(0, 10) ?? '—'} · bandas inferior / media / superior (m)
+            Emisión: {(pronostico.fecha_emision ?? undefined)?.slice(0, 10) ?? '—'} · bandas inferior / media / superior
+            (m)
           </p>
           <ul style={{ paddingLeft: 18, margin: 0 }}>
             {parsePronoBands(pronostico.timeseries_json ?? undefined).map((b) => (
