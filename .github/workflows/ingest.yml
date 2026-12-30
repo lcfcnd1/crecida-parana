@@ -2,8 +2,8 @@ name: Ingest snapshot
 
 on:
   schedule:
-    # Cada 15 minutos (GitHub puede atrasar varios minutos).
-    - cron: '*/15 * * * *'
+    # Cada 15 minutos, en minutos impares para evitar el pico de carga al inicio de la hora.
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       sources:
