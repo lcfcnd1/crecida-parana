@@ -86,7 +86,7 @@ Valor: string largo aleatorio (mismo que en GitHub).
 | Secret | Valor |
 | --- | --- |
 | `INGEST_TOKEN` | Igual que en Cloudflare |
-| `WORKER_URL` | `https://crecida-parana.lcfcnd1.workers.dev` (sin barra final) |
+| `WORKER_URL` | `https://crecida-parana.lcfcndw.workers.dev` (sin barra final) |
 
 ### 3. Disparar la ingesta a mano
 

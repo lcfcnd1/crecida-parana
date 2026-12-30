@@ -9,7 +9,6 @@ import {
   FEED_SOURCES,
   INA_ALTURAS_WFS,
   INA_PRONO_WFS,
-  PREFECTURA_ALTURAS,
   USER_AGENT_FALLBACK,
   YACYRETA_RSS,
 } from '../../shared/constants';
@@ -26,6 +25,13 @@ import { parseRssFeed } from '../../shared/rss';
 import { parseNewsSitemap } from '../../shared/sitemap-news';
 import { parseYacyretaResumen } from '../../shared/yacyreta';
 import { mergeNoticiasForIngest } from './noticias-merge';
+import { fetchPrefecturaHtml } from './prefectura-fetch';
+import {
+  emitGithubWarnings,
+  formatSummaryTable,
+  writeGithubStepSummary,
+  type SourceRunResult,
+} from './report';
 import {
   assertSnapshotSize,
   buildSnapshotJson,
@@ -89,6 +95,7 @@ async function main() {
   const prior = workerUrl && !dryRun ? await fetchExistingSnapshot(workerUrl, ua) : null;
 
   const fuentes: FuenteMetaEntry[] = [];
+  const sourceResults: SourceRunResult[] = [];
   const data: IngestSourceData = {
     generatedAt: now,
     estacionesRows: prior
@@ -135,10 +142,13 @@ async function main() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as InaAlturasGeoJson;
       data.estacionesRows = estacionesFromInaAlturas(json, now);
-      fuentes.push(metaEntry('ina', 'ok', `${data.estacionesRows.length} estaciones Paraná`, now));
+      const okMsg = `${data.estacionesRows.length} estaciones Paraná`;
+      fuentes.push(metaEntry('ina', 'ok', okMsg, now));
+      sourceResults.push({ fuente: 'ina', ok: true, mensaje: okMsg });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       fuentes.push(metaEntry('ina', 'error', msg, now));
+      sourceResults.push({ fuente: 'ina', ok: false, mensaje: msg });
     }
   }
 
@@ -149,12 +159,17 @@ async function main() {
       const res = await fetch(INA_PRONO_WFS, { headers: { 'User-Agent': ua } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as InaPronoGeoJson;
-      const allow = allowedNombres.size > 0 ? allowedNombres : undefined;
-      data.pronosticos = pronosticosFromIna(json, allow ? { allowedNombres: allow } : undefined);
-      fuentes.push(metaEntry('ina-pronostico', 'ok', `${data.pronosticos.length} puertos`, now));
+      data.pronosticos = pronosticosFromIna(
+        json,
+        allowedNombres.size > 0 ? allowedNombres : undefined,
+      );
+      const okMsg = `${data.pronosticos.length} puertos`;
+      fuentes.push(metaEntry('ina-pronostico', 'ok', okMsg, now));
+      sourceResults.push({ fuente: 'ina-pronostico', ok: true, mensaje: okMsg });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       fuentes.push(metaEntry('ina-pronostico', 'error', msg, now));
+      sourceResults.push({ fuente: 'ina-pronostico', ok: false, mensaje: msg });
     }
   }
 
@@ -165,10 +180,13 @@ async function main() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as OpenMeteoResponse[];
       data.clima = parseOpenMeteoMulti(json, CIUDADES_CLIMA.map((c) => ({ id: c.id, nombre: c.nombre })));
-      fuentes.push(metaEntry('open-meteo', 'ok', '1 request multi 6 ciudades', now));
+      const okMsg = '1 request multi 6 ciudades';
+      fuentes.push(metaEntry('open-meteo', 'ok', okMsg, now));
+      sourceResults.push({ fuente: 'open-meteo', ok: true, mensaje: okMsg });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       fuentes.push(metaEntry('open-meteo', 'error', msg, now));
+      sourceResults.push({ fuente: 'open-meteo', ok: false, mensaje: msg });
     }
   }
 
@@ -194,9 +212,11 @@ async function main() {
         },
       ];
       fuentes.push(metaEntry('yacyreta', 'ok', resumen.titulo, now));
+      sourceResults.push({ fuente: 'yacyreta', ok: true, mensaje: resumen.titulo });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       fuentes.push(metaEntry('yacyreta', 'error', msg, now));
+      sourceResults.push({ fuente: 'yacyreta', ok: false, mensaje: msg });
     }
   }
 
@@ -216,21 +236,21 @@ async function main() {
       },
     ];
     fuentes.push(metaEntry('ina-pdf', 'ok', pdfUrl, now));
+    sourceResults.push({ fuente: 'ina-pdf', ok: true, mensaje: pdfUrl });
   }
 
   if (enabledSources(sources, 'prefectura')) {
     try {
-      const res = await fetch(PREFECTURA_ALTURAS, {
-        headers: { 'User-Agent': ua, Accept: 'text/html' },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const html = await res.text();
+      const html = await fetchPrefecturaHtml(ua);
       const rows = parsePrefecturaAlturasHtml(html);
       data.prefectura = prefecturaRowsFromParser(rows);
-      fuentes.push(metaEntry('prefectura', 'ok', `${data.prefectura.length} estaciones Paraná`, now));
+      const okMsg = `${data.prefectura.length} estaciones Paraná`;
+      fuentes.push(metaEntry('prefectura', 'ok', okMsg, now));
+      sourceResults.push({ fuente: 'prefectura', ok: true, mensaje: okMsg });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       fuentes.push(metaEntry('prefectura', 'error', msg, now));
+      sourceResults.push({ fuente: 'prefectura', ok: false, mensaje: msg });
     }
   }
 
@@ -262,14 +282,9 @@ async function main() {
     const unique = dedupeFeedItems(prepared);
     const { snapshotList } = mergeNoticiasForIngest(prior?.noticias ?? data.noticias, unique, new Date(now));
     data.noticias = snapshotList;
-    fuentes.push(
-      metaEntry(
-        'noticias',
-        okFeeds ? 'ok' : 'error',
-        `${unique.length} ítems nuevos (${okFeeds}/${FEED_SOURCES.length} feeds OK)`,
-        now,
-      ),
-    );
+    const noticiasMsg = `${unique.length} ítems nuevos (${okFeeds}/${FEED_SOURCES.length} feeds OK)`;
+    fuentes.push(metaEntry('noticias', okFeeds ? 'ok' : 'error', noticiasMsg, now));
+    sourceResults.push({ fuente: 'noticias', ok: okFeeds > 0, mensaje: noticiasMsg });
   }
 
   const priorMeta = prior?.meta.fuentes ?? [];
@@ -282,8 +297,15 @@ async function main() {
 
   console.log(`Snapshot ${bytes} B (máx ${SNAPSHOT_MAX_BYTES}), fuentes actualizadas: ${fuentes.length}`);
 
+  const okCount = sourceResults.filter((r) => r.ok).length;
+  const summaryMd = `### Ingesta snapshot (${now})\n\n${formatSummaryTable(sourceResults)}\n`;
+  console.log(`\n${formatSummaryTable(sourceResults)}\n`);
+  await writeGithubStepSummary(summaryMd);
+  emitGithubWarnings(sourceResults.filter((r) => !r.ok));
+
   if (dryRun) {
     console.log('dry-run: no se envió al Worker');
+    if (okCount === 0) process.exit(1);
     return;
   }
 
@@ -301,6 +323,11 @@ async function main() {
     throw new Error(`POST /__ingest HTTP ${ingestRes.status}: ${bodyText.slice(0, 500)}`);
   }
   console.log(bodyText);
+
+  if (okCount === 0) {
+    console.error('Ninguna fuente respondió OK en esta corrida.');
+    process.exit(1);
+  }
 }
 
 main().catch((e) => {

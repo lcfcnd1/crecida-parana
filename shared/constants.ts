@@ -1,5 +1,5 @@
 export const USER_AGENT_FALLBACK =
-  'crecida-parana/1.0 (https://crecida-parana.lcfcnd1.workers.dev; monitoreo no comercial)';
+  'crecida-parana/1.0 (https://crecida-parana.lcfcndw.workers.dev; monitoreo no comercial)';
 
 export const INA_ALTURAS_WFS =
   'https://alerta.ina.gob.ar/geoserver/a5/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=a5:ultimas_alturas_reporte&outputFormat=application/json&cql_filter=rio%3D%27Paran%C3%A1%27%20OR%20rio%3D%27Parana%27';
