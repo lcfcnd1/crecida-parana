@@ -60,6 +60,20 @@ export interface SnapshotRepresa {
   actualizadoEn?: string | null;
 }
 
+export interface SnapshotPrefecturaRow {
+  idExterno: string;
+  nombre: string;
+  rio: string;
+  ultimo: number | null;
+  variacion?: string | null;
+  estado?: string | null;
+  alerta?: number | null;
+  evacuacion?: number | null;
+}
+
+/** Tamaño objetivo del payload completo enviado a `/__ingest`. */
+export const SNAPSHOT_MAX_BYTES = 40_000;
+
 export interface AppSnapshotPayload {
   version: typeof SNAPSHOT_VERSION;
   generatedAt: string;
@@ -74,5 +88,6 @@ export interface AppSnapshotPayload {
   pronosticosPorNombre: Record<string, SnapshotPronostico>;
   clima: SnapshotClimaCiudad[];
   represas: SnapshotRepresa[];
+  prefectura: SnapshotPrefecturaRow[];
   noticias: SnapshotNoticia[];
 }

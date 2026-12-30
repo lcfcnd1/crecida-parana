@@ -19,6 +19,7 @@ describe('snapshot-client', () => {
       pronosticosPorNombre: {},
       clima: [],
       represas: [],
+      prefectura: [],
       noticias: [],
     };
     const store: Record<string, string> = {};
