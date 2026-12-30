@@ -3,12 +3,17 @@ import { tryHandleCronTrigger } from './cron-trigger';
 import { isDevScheduledEnabled } from './dev-scheduled';
 import type { Env } from './env';
 import { handleScheduled } from './scheduled';
+import { handleSnapshotGet } from './snapshot/http';
 
 const api = createApi();
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/api/snapshot' && request.method === 'GET') {
+      return handleSnapshotGet(env);
+    }
 
     if (url.pathname.startsWith('/api/')) {
       return api.fetch(request, env, ctx);

@@ -1,6 +1,7 @@
 import type { EstacionFeature, PronosticoIna } from '../api';
 
-function parseSeries(json?: string): number[] {
+function parseSeries(json?: string, serie?: number[]): number[] {
+  if (serie?.length) return serie;
   if (!json) return [];
   try {
     const arr = JSON.parse(json) as [string, string][];
@@ -20,7 +21,16 @@ function tendenciaLabel(t?: string): string {
 function parsePronoBands(json?: string): { fecha: string; inferior: number; medio: number; superior: number }[] {
   if (!json) return [];
   try {
-    const raw = JSON.parse(json) as [string, string, string][];
+    const parsed = JSON.parse(json) as unknown;
+    if (Array.isArray(parsed) && parsed.length > 0 && Array.isArray(parsed[0]) && parsed[0].length === 4) {
+      return (parsed as [string, number, number, number][]).map(([fecha, inferior, medio, superior]) => ({
+        fecha,
+        inferior,
+        medio,
+        superior,
+      }));
+    }
+    const raw = parsed as [string, string, string][];
     const byDate = new Map<string, { inferior?: number; medio?: number; superior?: number }>();
     for (const [fecha, valor, banda] of raw) {
       const day = fecha.slice(0, 10);
@@ -61,7 +71,7 @@ export function StationDetail({
     );
   }
   const p = estacion.properties;
-  const serie = parseSeries(p.timeseriesJson);
+  const serie = parseSeries(p.timeseriesJson, p.serie);
   const min = Math.min(...serie, p.valor ?? 0);
   const max = Math.max(...serie, p.valor ?? 0);
   const span = Math.max(max - min, 0.15);
