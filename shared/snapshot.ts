@@ -41,15 +41,6 @@ export interface SnapshotPronostico {
   ultimoValor?: number | null;
 }
 
-export interface SnapshotPrefecturaRow {
-  idExterno: string;
-  nombre: string;
-  ultimo: number | null;
-  variacion: string | null;
-  estado: string | null;
-  actualizadoEn?: string | null;
-}
-
 export interface SnapshotClimaCiudad {
   ciudadId: string;
   nombre: string;
@@ -78,7 +69,6 @@ export interface AppSnapshotPayload {
   estaciones: SnapshotEstacionFeature[];
   pronosticosPorSeriesId: Record<string, SnapshotPronostico>;
   pronosticosPorNombre: Record<string, SnapshotPronostico>;
-  prefectura: SnapshotPrefecturaRow[];
   clima: SnapshotClimaCiudad[];
   represas: SnapshotRepresa[];
   noticias: SnapshotNoticia[];

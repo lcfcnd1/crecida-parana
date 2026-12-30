@@ -4,7 +4,6 @@
   "account_id": "41d2b795bb9a42c96184e27fb5756d6f",
   "main": "worker/index.ts",
   "compatibility_date": "2025-12-01",
-  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -21,9 +20,9 @@
   "triggers": {
     "crons": [
       "0 * * * *",
-      "15,45 * * * *",
-      "5,25,45 * * * *",
-      "10 6 * * *"
+      "15 * * * *",
+      "30 * * * *",
+      "5,25,45 * * * *"
     ]
   },
   "vars": {

@@ -18,7 +18,6 @@ const snap = {
   })),
   pronosticosPorSeriesId: {},
   pronosticosPorNombre: {},
-  prefectura: Array.from({ length: 40 }, (_, i) => ({ idExterno: String(i), nombre: `P${i}`, ultimo: 5 })),
   clima: Array.from({ length: 6 }, (_, i) => ({
     ciudadId: `c${i}`,
     nombre: `C${i}`,

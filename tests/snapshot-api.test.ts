@@ -11,7 +11,6 @@ vi.mock('../worker/snapshot/store', () => ({
     estaciones: [],
     pronosticosPorSeriesId: {},
     pronosticosPorNombre: {},
-    prefectura: [],
     clima: [],
     represas: [],
     noticias: [],
