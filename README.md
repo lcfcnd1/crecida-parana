@@ -7,7 +7,6 @@ Sitio **público y mobile-first** (español de Argentina) para seguir la crecida
 - Mapa MapLibre GL con estilo [OpenFreeMap](https://openfreemap.org/) (sin tiles directos de OSM).
 - Puertos del Paraná (INA): altura, tendencia, alerta/evacuación, serie 7 días.
 - Pronóstico semanal INA (bandas inferior/media/superior).
-- Complemento Prefectura en el snapshot cuando el HTML responde (ingesta desde GitHub Actions, no desde Cloudflare).
 - Clima ribereño ([Open-Meteo](https://open-meteo.com/en/terms), uso no comercial).
 - Represas: RSS Yacyretá + enlace al PDF diario del INA (fecha **Argentina**, no UTC).
 - Overlay opcional VIIRS (NASA GIBS).
@@ -16,7 +15,7 @@ Sitio **público y mobile-first** (español de Argentina) para seguir la crecida
 ## Arquitectura
 
 ```
-Fuentes externas → GitHub Actions (scripts/ingest) → POST /__ingest → D1 (app_snapshot, 1 fila)
+Fuentes externas → GitHub Actions (scripts/ingest) → POST /__ingest → D1 (`app_snapshot` + filas en `historial_alturas`)
 Usuario → Static Assets (Vite/React) + GET /api/snapshot (JSON crudo, sin re-parse en el Worker)
 ```
 
@@ -31,6 +30,7 @@ La Action hace `GET /api/snapshot`, fusiona noticias nuevas con el historial, de
 | Ruta | Uso |
 | --- | --- |
 | `GET /api/snapshot` | Lectura pública del snapshot (CPU bajo) |
+| `GET /api/historial?estacion=<seriesId>&dias=<n>` | Historial INA (máx. 30 días; cache 10 min) |
 | `POST /__ingest` | Solo GitHub Actions (`Authorization: Bearer INGEST_TOKEN`) |
 | `/__cron`, `/__scheduled` | **404** (eliminados; respaldo manual = *workflow_dispatch*) |
 
@@ -39,7 +39,6 @@ La Action hace `GET /api/snapshot`, fusiona noticias nuevas con el historial, de
 | Fuente | Uso | Términos |
 |--------|-----|----------|
 | INA WFS/API | Alturas, pronóstico | Datos públicos |
-| Prefectura | Tabla HTML (desde Actions) | Sitio público |
 | Open-Meteo | Lluvia 3 días | Gratis solo **sin publicidad** en el sitio |
 | Yacyretá RSS | Resumen diario | RSS público |
 | Medios (RSS/sitemap) | Titular + bajada + link | Sindicación; no republicar nota completa |
@@ -90,7 +89,7 @@ Valor: string largo aleatorio (mismo que en GitHub).
 
 ### 3. Disparar la ingesta a mano
 
-En GitHub: **Actions → Ingest snapshot → Run workflow** (input `sources`: `all` o lista coma-separada: `ina-alturas`, `ina-pronostico`, `clima`, `yacyreta`, `represas-pdf`, `noticias`, `prefectura`).
+En GitHub: **Actions → Ingest snapshot → Run workflow** (input `sources`: `all` o lista coma-separada: `ina-alturas`, `ina-pronostico`, `clima`, `yacyreta`, `represas-pdf`, `noticias`).
 
 ### 4. GitHub Actions: limitaciones del schedule
 
@@ -98,9 +97,13 @@ En GitHub: **Actions → Ingest snapshot → Run workflow** (input `sources`: `a
 - En repos **públicos** sin actividad, GitHub **desactiva workflows programados tras ~60 días**; reactivás con un push, un merge o un *workflow_dispatch* manual ([documentación](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow)).
 - Los minutos del plan Free suelen alcanzar para ~96 corridas/día de este job (varios minutos máx. si las APIs van lentas).
 
-### Prefectura
+### Prefectura Naval
 
-Desde la red de Cloudflare el sitio suele fallar (522/SSL). La prueba útil es el runner de **GitHub Actions** (`ubuntu-latest`). Desde entornos genéricos a veces también falla el handshake TLS; si el fetch falla, el snapshot sigue con `prefectura: []` y `meta.fuentes` en estado `error` para esa fuente.
+Los datos tabulares de [Prefectura](https://contenidosweb.prefecturanaval.gob.ar/alturas/) **no se ingestan** por ahora: el servidor bloquea IPs de Cloudflare y del runner de GitHub (timeout TCP en el puerto 443). En el sitio queda el **enlace oficial** en el aviso no oficial; reincorporar datos cuando haya una vía de acceso no bloqueada.
+
+### Historial de alturas INA
+
+Migración `0005_historial_alturas.sql`. La Action envía `{ "snapshot": "<json>", "alturas": [...] }` (array chico con `seriesId`, `nombre`, `altura`, `fechaMedicion` del WFS) para que el Worker **no** parsee el snapshot completo: guarda el JSON crudo en `app_snapshot` e inserta lecturas en batch con `INSERT OR IGNORE` (`UNIQUE(series_id, fecha_medicion)`). Corridas repetidas con la misma medición INA no duplican filas.
 
 ## Migraciones y deploy
 
@@ -118,7 +121,8 @@ Benchmark síncrono de parseo (fixtures): `npm run bench:cron-cpu`.
 | --- | --- |
 | **Worker requests** 100k/día | ~**96** `POST /__ingest`/día + **1** `GET /api/snapshot` por visita activa (~cada 10 min) |
 | **CPU Worker** 10 ms/invocación | Ingesta: validación barata + 1× `INSERT` (~**&lt;3 ms** medido en `/api/snapshot` **~1–4 ms** post v2). Sin crons en el Worker. |
-| **D1 escrituras** | 1 fila `app_snapshot` por ingesta (~96/día) + lecturas de visitas |
+| **D1 escrituras** | 1 fila `app_snapshot` por ingesta + hasta ~10 filas `historial_alturas` con `INSERT OR IGNORE` (solo lecturas nuevas por `fecha_medicion`; típico ≪1000/día frente al límite **100k**) |
+| **D1 almacenamiento historial** | ~10 estaciones × ~4 lecturas/día reales ≈ 1200 filas/mes → del orden de **1 MB/mes** |
 | **GitHub Actions** | Público: **2000 min/mes**; job ~2–8 min según APIs → ~96×/día suele entrar con holgura |
 | **Cron Triggers CF** | **0** (ingesta en GitHub) |
 
@@ -130,7 +134,6 @@ Benchmark síncrono de parseo (fixtures): `npm run bench:cron-cpu`.
 | INA WFS pronóstico | 96 |
 | Open-Meteo multi (6 ciudades) | 96 |
 | Yacyretá RSS | 96 |
-| Prefectura HTML | 96 |
 | Medios (12 fuentes) | 96 × 12 = **1152** |
 | Worker `GET /api/snapshot` (merge noticias) | 96 |
 

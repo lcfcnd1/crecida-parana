@@ -39,8 +39,7 @@ function assemblePayloadFromFragments(fragments: Map<string, string>, generatedA
     `"pronosticosPorNombre":{},` +
     `"clima":${fragments.get('clima') ?? '[]'},` +
     `"represas":${fragments.get('represas') ?? '[]'},` +
-    `"noticias":${fragments.get('noticias') ?? '[]'},` +
-    `"prefectura":[]}`
+    `"noticias":${fragments.get('noticias') ?? '[]'}}`
   );
 }
 
@@ -75,6 +74,7 @@ export function buildRealisticSnapshotPayload(fixtureRoot = 'tests/fixtures'): s
       alerta: e.alerta,
       evacuacion: e.evacuacion,
       fechaFormat: e.fechaFormat,
+      fechaMedicion: e.fecha ?? null,
       timeseriesJson: e.timeseriesJson,
       seccionesUrl: e.seccionesUrl,
       actualizadoEn: '2026-12-30T00:00:00.000Z',
@@ -141,6 +141,7 @@ export function benchCronCpuTasks(fixtureRoot = 'tests/fixtures'): CpuBenchRow[]
           alerta: e.alerta,
           evacuacion: e.evacuacion,
           fechaFormat: e.fechaFormat,
+          fechaMedicion: e.fecha ?? null,
           timeseriesJson: e.timeseriesJson,
           seccionesUrl: e.seccionesUrl,
           actualizadoEn: '2026-12-30T00:00:00.000Z',

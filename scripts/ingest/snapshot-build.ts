@@ -2,11 +2,9 @@ import { parseInaAlturas, parseInaPronosticos, type ParsedInaPronostico } from '
 import { serializeEstacionesFragment } from '../../shared/ina-serialize';
 import type { FuenteMetaEntry } from '../../shared/ingest-meta';
 import { META_AVISO, OFFICIAL_LINKS } from '../../shared/ingest-meta';
-import type { PrefecturaRow } from '../../shared/prefectura';
 import type {
   AppSnapshotPayload,
   SnapshotClimaCiudad,
-  SnapshotPrefecturaRow,
   SnapshotRepresa,
   SnapshotNoticia,
 } from '../../shared/snapshot';
@@ -21,7 +19,6 @@ export interface IngestSourceData {
   pronosticos: ParsedInaPronostico[];
   clima: SnapshotClimaCiudad[];
   represas: SnapshotRepresa[];
-  prefectura: SnapshotPrefecturaRow[];
   noticias: SnapshotNoticia[];
   fuentes: FuenteMetaEntry[];
 }
@@ -38,6 +35,7 @@ export function estacionesFromInaAlturas(json: InaAlturasGeoJson, actualizadoEn:
     alerta: e.alerta,
     evacuacion: e.evacuacion,
     fechaFormat: e.fechaFormat,
+    fechaMedicion: e.fecha ?? null,
     timeseriesJson: e.timeseriesJson,
     seccionesUrl: e.seccionesUrl,
     actualizadoEn,
@@ -46,19 +44,6 @@ export function estacionesFromInaAlturas(json: InaAlturasGeoJson, actualizadoEn:
 
 export function pronosticosFromIna(json: InaPronoGeoJson, allowedNombres?: Set<string>): ParsedInaPronostico[] {
   return parseInaPronosticos(json, allowedNombres?.size ? { allowedNombres } : undefined);
-}
-
-export function prefecturaRowsFromParser(rows: PrefecturaRow[]): SnapshotPrefecturaRow[] {
-  return rows.map((r) => ({
-    idExterno: r.idExterno,
-    nombre: r.nombre,
-    rio: r.rio,
-    ultimo: r.ultimo,
-    variacion: r.variacion,
-    estado: r.estado,
-    alerta: r.alerta,
-    evacuacion: r.evacuacion,
-  }));
 }
 
 /** Ensambla snapshot v2 compacto (mismo contrato que el frontend). */
@@ -98,7 +83,6 @@ export function buildSnapshotPayload(data: IngestSourceData): AppSnapshotPayload
     pronosticosPorNombre: {},
     clima: data.clima,
     represas: data.represas,
-    prefectura: data.prefectura,
     noticias: data.noticias.slice(0, SNAPSHOT_NOTICIAS_LIMIT),
   };
 }

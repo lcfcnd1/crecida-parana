@@ -87,7 +87,7 @@ export function App() {
           <h1>Crecida del Paraná</h1>
           {snapshot && (
             <span className="meta" title={snapshot.meta.aviso}>
-              No oficial · INA/PNA
+              No oficial · INA
             </span>
           )}
         </header>

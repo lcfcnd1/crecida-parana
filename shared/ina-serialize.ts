@@ -12,6 +12,8 @@ export interface ParsedEstacionRow {
   alerta: number | null;
   evacuacion: number | null;
   fechaFormat: string | null;
+  /** Timestamp ISO de la medición INA (`fecha` en WFS). */
+  fechaMedicion: string | null;
   timeseriesJson: string;
   seccionesUrl: string | null;
   actualizadoEn: string;
