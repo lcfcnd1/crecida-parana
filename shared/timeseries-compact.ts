@@ -17,6 +17,8 @@ export type PronoBandCompact = [string, number, number, number];
  * a ~7 filas que usa la UI.
  */
 export function compactPronoTimeseries(timeseriesJson: string, maxDays = 8): string {
+  if (!timeseriesJson || timeseriesJson === '[]') return '[]';
+  if (isCompactPronoTimeseries(timeseriesJson)) return timeseriesJson;
   try {
     const raw = JSON.parse(timeseriesJson) as [string, string, string][];
     if (!Array.isArray(raw) || raw.length === 0) return '[]';

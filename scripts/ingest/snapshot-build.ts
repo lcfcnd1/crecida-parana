@@ -44,8 +44,8 @@ export function estacionesFromInaAlturas(json: InaAlturasGeoJson, actualizadoEn:
   }));
 }
 
-export function pronosticosFromIna(json: InaPronoGeoJson, allowedNombres: Set<string>): ParsedInaPronostico[] {
-  return parseInaPronosticos(json, { allowedNombres });
+export function pronosticosFromIna(json: InaPronoGeoJson, allowedNombres?: Set<string>): ParsedInaPronostico[] {
+  return parseInaPronosticos(json, allowedNombres?.size ? { allowedNombres } : undefined);
 }
 
 export function prefecturaRowsFromParser(rows: PrefecturaRow[]): SnapshotPrefecturaRow[] {

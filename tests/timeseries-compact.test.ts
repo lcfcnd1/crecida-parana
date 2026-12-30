@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseInaPronosticos, type InaPronoGeoJson } from '../shared/ina';
-import { compactPronoTimeseries } from '../shared/timeseries-compact';
+import { compactPronoTimeseries, isCompactPronoTimeseries } from '../shared/timeseries-compact';
 
 describe('compactPronoTimeseries', () => {
   it('reduce drásticamente series enormes', () => {
@@ -23,5 +23,16 @@ describe('compactPronoTimeseries', () => {
     const compact = compactPronoTimeseries(corrientes!.timeseriesJson);
     const bands = JSON.parse(compact) as [string, number, number, number][];
     expect(bands[0][0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('es idempotente sobre series ya compactadas', () => {
+    const json = JSON.parse(readFileSync('tests/fixtures/ina-pronostico.json', 'utf8')) as InaPronoGeoJson;
+    const corrientes = parseInaPronosticos(json).find((p) => p.estacionNombre === 'Corrientes');
+    expect(corrientes).toBeTruthy();
+    const once = compactPronoTimeseries(corrientes!.timeseriesJson);
+    expect(isCompactPronoTimeseries(once)).toBe(true);
+    const twice = compactPronoTimeseries(once);
+    expect(twice).toBe(once);
+    expect(JSON.parse(twice).length).toBeGreaterThan(0);
   });
 });
