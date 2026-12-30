@@ -3,7 +3,7 @@
 # Uso: CRON_TRIGGER_TOKEN=... ./scripts/trigger-crons.sh https://crecida-parana.example.workers.dev
 set -euo pipefail
 
-BASE_URL="${1:?Falta URL base, ej. https://crecida-parana.lcfcnd1.workers.dev}"
+BASE_URL="${1:?Falta URL base, ej. https://crecida-parana.lcfcndw.workers.dev}"
 TOKEN="${CRON_TRIGGER_TOKEN:?Definí CRON_TRIGGER_TOKEN en el entorno (no lo imprimas)}"
 
 BASE_URL="${BASE_URL%/}"

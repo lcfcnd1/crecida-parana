@@ -87,7 +87,7 @@ Tras cada deploy podés ejecutar **cada tarea de cron en su propia invocación**
 
    ```bash
    export CRON_TRIGGER_TOKEN='…'   # el mismo valor que cargaste con wrangler
-   ./scripts/trigger-crons.sh https://crecida-parana.lcfcnd1.workers.dev
+   ./scripts/trigger-crons.sh https://crecida-parana.lcfcndw.workers.dev
    ```
 
    O una tarea suelta:
