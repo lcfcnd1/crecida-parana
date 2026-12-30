@@ -2,10 +2,15 @@ import { createApi } from './api';
 import { tryHandleIngest } from './ingest';
 import type { Env } from './env';
 import { handleSnapshotGet } from './snapshot/http';
+import { handleScheduled } from './scheduled';
 
 const api = createApi();
 
 export default {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    await handleScheduled(controller, env, ctx);
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 

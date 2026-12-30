@@ -74,7 +74,8 @@ export interface AppSnapshotPayload {
   };
   estaciones: SnapshotEstacionFeature[];
   pronosticosPorSeriesId: Record<string, SnapshotPronostico>;
-  pronosticosPorNombre: Record<string, SnapshotPronostico>;
+  /** Nombre normalizado → `seriesId` del pronóstico (no del de alturas). */
+  pronosticosPorNombre: Record<string, number>;
   clima: SnapshotClimaCiudad[];
   represas: SnapshotRepresa[];
   noticias: SnapshotNoticia[];

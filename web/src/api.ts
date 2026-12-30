@@ -1,3 +1,4 @@
+import { normalizePuertoNombre } from '../../shared/puerto-nombre';
 import type { SnapshotEstacionFeature, SnapshotNoticia, SnapshotPronostico } from '../../shared/snapshot';
 
 export type EstacionFeature = SnapshotEstacionFeature;
@@ -17,11 +18,15 @@ export function colorNivel(nivel: string): string {
 
 export function pronosticoForEstacion(
   pronosticosPorSeriesId: Record<string, SnapshotPronostico>,
-  pronosticosPorNombre: Record<string, SnapshotPronostico>,
+  pronosticosPorNombre: Record<string, number>,
   seriesId: number,
   nombre: string,
 ): PronosticoIna | null {
-  const p = pronosticosPorSeriesId[String(seriesId)] ?? pronosticosPorNombre[nombre];
+  let p = pronosticosPorSeriesId[String(seriesId)];
+  if (!p) {
+    const pronoSeriesId = pronosticosPorNombre[normalizePuertoNombre(nombre)];
+    if (pronoSeriesId != null) p = pronosticosPorSeriesId[String(pronoSeriesId)];
+  }
   if (!p) return null;
   return {
     ...p,
