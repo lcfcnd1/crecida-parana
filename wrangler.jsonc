@@ -20,5 +20,8 @@
   "vars": {
     "SITE_NAME": "Crecida del Paraná",
     "USER_AGENT": "crecida-parana/1.0 (https://crecida-parana.lcfcndw.workers.dev; monitoreo no comercial)"
+  },
+  "triggers": {
+    "crons": ["*/15 * * * *"]
   }
 }

@@ -8,6 +8,7 @@ import type {
   SnapshotRepresa,
   SnapshotNoticia,
 } from '../../shared/snapshot';
+import { normalizePuertoNombre } from '../../shared/puerto-nombre';
 import { SNAPSHOT_MAX_BYTES, SNAPSHOT_NOTICIAS_LIMIT, SNAPSHOT_VERSION } from '../../shared/snapshot';
 import { compactPronoTimeseries } from '../../shared/timeseries-compact';
 import type { ParsedEstacionRow } from '../../shared/ina-serialize';
@@ -58,8 +59,10 @@ export function buildSnapshotPayload(data: IngestSourceData): AppSnapshotPayload
   }));
 
   const pronosticosPorSeriesId: Record<string, AppSnapshotPayload['pronosticosPorSeriesId'][string]> = {};
+  const pronosticosPorNombre: Record<string, number> = {};
   for (const p of pronoRows) {
     pronosticosPorSeriesId[String(p.seriesId)] = p;
+    pronosticosPorNombre[normalizePuertoNombre(p.estacionNombre)] = p.seriesId;
   }
 
   const estaciones = JSON.parse(serializeEstacionesFragment(data.estacionesRows)) as AppSnapshotPayload['estaciones'];
@@ -80,7 +83,7 @@ export function buildSnapshotPayload(data: IngestSourceData): AppSnapshotPayload
     },
     estaciones,
     pronosticosPorSeriesId,
-    pronosticosPorNombre: {},
+    pronosticosPorNombre,
     clima: data.clima,
     represas: data.represas,
     noticias: data.noticias.slice(0, SNAPSHOT_NOTICIAS_LIMIT),

@@ -19,7 +19,7 @@ Fuentes externas → GitHub Actions (scripts/ingest) → POST /__ingest → D1 (
 Usuario → Static Assets (Vite/React) + GET /api/snapshot (JSON crudo, sin re-parse en el Worker)
 ```
 
-El **Worker** solo sirve el frontend, devuelve el snapshot y acepta la ingesta autenticada. **No hay Cron Triggers** en Cloudflare: el parseo pesado (WFS, RSS, HTML) corre en **GitHub Actions** cada **15 minutos** (`.github/workflows/ingest.yml`). El snapshot v2 compacto apunta a **≤ ~40 KB**.
+El **Worker** sirve el frontend, devuelve el snapshot y acepta la ingesta autenticada. El parseo pesado (WFS, RSS) corre en **GitHub Actions** (`.github/workflows/ingest.yml`). Un **Cron Trigger** en Cloudflare (`*/15 * * * *`) solo hace `workflow_dispatch` hacia GitHub (1 subrequest, sin parseo); el schedule de GitHub queda como respaldo. El snapshot v2 compacto apunta a **≤ ~40 KB**.
 
 ### Noticias
 
@@ -76,9 +76,11 @@ npm run ingest
 
 ```bash
 npx wrangler secret put INGEST_TOKEN
+npx wrangler secret put GITHUB_DISPATCH_TOKEN
 ```
 
-Valor: string largo aleatorio (mismo que en GitHub).
+- `INGEST_TOKEN`: string largo aleatorio (mismo que en GitHub).
+- `GITHUB_DISPATCH_TOKEN`: token **fine-grained** de GitHub solo para el repo `lcfcnd1/crecida-parana` con permiso **Actions: Read and write** (dispara `ingest.yml` vía API).
 
 ### 2. Secrets en GitHub (Settings → Secrets and variables → Actions)
 
@@ -91,9 +93,13 @@ Valor: string largo aleatorio (mismo que en GitHub).
 
 En GitHub: **Actions → Ingest snapshot → Run workflow** (input `sources`: `all` o lista coma-separada: `ina-alturas`, `ina-pronostico`, `clima`, `yacyreta`, `represas-pdf`, `noticias`).
 
-### 4. GitHub Actions: limitaciones del schedule
+### 4. Disparo fiable de la ingesta (Cron Worker → GitHub)
 
-- El cron `*/15 * * * *` puede **atrasarse** varios minutos (carga en GitHub).
+Cada **15 minutos**, el Cron Trigger del Worker llama `POST …/workflows/ingest.yml/dispatches` (`ref: main`, `sources: all`). Si falta `GITHUB_DISPATCH_TOKEN`, el handler registra y no hace nada. El `concurrency` group del workflow evita solapamientos si GitHub también dispara el schedule.
+
+### 5. GitHub Actions: limitaciones del schedule
+
+- El cron `7,22,37,52 * * * *` en `ingest.yml` puede **atrasarse** o casi no ejecutarse; el Cron de Cloudflare es el disparador principal.
 - En repos **públicos** sin actividad, GitHub **desactiva workflows programados tras ~60 días**; reactivás con un push, un merge o un *workflow_dispatch* manual ([documentación](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow)).
 - Los minutos del plan Free suelen alcanzar para ~96 corridas/día de este job (varios minutos máx. si las APIs van lentas).
 
@@ -119,12 +125,12 @@ Benchmark síncrono de parseo (fixtures): `npm run bench:cron-cpu`.
 
 | Límite | Uso estimado |
 | --- | --- |
-| **Worker requests** 100k/día | ~**96** `POST /__ingest`/día + **1** `GET /api/snapshot` por visita activa (~cada 10 min) |
-| **CPU Worker** 10 ms/invocación | Ingesta: validación barata + 1× `INSERT` (~**&lt;3 ms** medido en `/api/snapshot` **~1–4 ms** post v2). Sin crons en el Worker. |
+| **Worker requests** 100k/día | ~**96** cron `scheduled` + ~**96** `POST /__ingest`/día + visitas `GET /api/snapshot` |
+| **CPU Worker** 10 ms/invocación | `/api/snapshot` ~**1–4 ms**; `scheduled` dispatch GitHub &lt; **2 ms** (1 `fetch`); `POST /__ingest` validación + D1 |
+| **Cron Triggers CF** | **96**/día (`*/15 * * * *`), **1** subrequest GitHub API cada una |
 | **D1 escrituras** | 1 fila `app_snapshot` por ingesta + hasta ~10 filas `historial_alturas` con `INSERT OR IGNORE` (solo lecturas nuevas por `fecha_medicion`; típico ≪1000/día frente al límite **100k**) |
 | **D1 almacenamiento historial** | ~10 estaciones × ~4 lecturas/día reales ≈ 1200 filas/mes → del orden de **1 MB/mes** |
 | **GitHub Actions** | Público: **2000 min/mes**; job ~2–8 min según APIs → ~96×/día suele entrar con holgura |
-| **Cron Triggers CF** | **0** (ingesta en GitHub) |
 
 ### APIs externas (desde GitHub Actions, ~96 corridas/día si schedule al pie)
 
