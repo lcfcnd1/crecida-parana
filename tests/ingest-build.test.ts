@@ -5,11 +5,9 @@ import {
   buildSnapshotJson,
   buildSnapshotPayload,
   estacionesFromInaAlturas,
-  prefecturaRowsFromParser,
   pronosticosFromIna,
 } from '../scripts/ingest/snapshot-build';
 import type { InaAlturasGeoJson, InaPronoGeoJson } from '../shared/ina';
-import { parsePrefecturaAlturasHtml } from '../shared/prefectura';
 import { SNAPSHOT_MAX_BYTES } from '../shared/snapshot';
 
 describe('ingest snapshot build', () => {
@@ -20,20 +18,18 @@ describe('ingest snapshot build', () => {
     const est = estacionesFromInaAlturas(alt, now);
     const allowed = new Set(est.map((e) => e.nombre));
     const pronos = pronosticosFromIna(pr, allowed);
-    const html = readFileSync('tests/fixtures/prefectura-sample.html', 'utf8');
     const json = buildSnapshotJson({
       generatedAt: now,
       estacionesRows: est,
       pronosticos: pronos,
       clima: [],
       represas: [],
-      prefectura: prefecturaRowsFromParser(parsePrefecturaAlturasHtml(html)),
       noticias: [],
       fuentes: [{ fuente: 'test', estado: 'ok', mensaje: null, actualizado_en: now }],
     });
     const { bytes } = assertSnapshotSize(json, SNAPSHOT_MAX_BYTES);
     expect(bytes).toBeLessThan(SNAPSHOT_MAX_BYTES);
-    expect(json).toContain('"prefectura":');
+    expect(JSON.parse(json) as Record<string, unknown>).not.toHaveProperty('prefectura');
     expect(json).toContain('"version":2');
   });
 
@@ -49,7 +45,6 @@ describe('ingest snapshot build', () => {
       pronosticos: pronosticosFromIna(pr, allowed),
       clima: [],
       represas: [],
-      prefectura: [],
       noticias: [],
       fuentes: [{ fuente: 'test', estado: 'ok' as const, mensaje: null, actualizado_en: now }],
     };

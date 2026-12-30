@@ -17,7 +17,7 @@ import { dedupeFeedItems, prepareFeedItem } from '../../shared/feed-filter';
 import { inaReporteDiarioPdfUrl } from '../../shared/argentina-date';
 import type { FuenteMetaEntry } from '../../shared/ingest-meta';
 import type { InaAlturasGeoJson, InaPronoGeoJson } from '../../shared/ina';
-import { parsePrefecturaAlturasHtml } from '../../shared/prefectura';
+import { alturasHistorialFromEstaciones } from '../../shared/historial-alturas';
 import type { AppSnapshotPayload } from '../../shared/snapshot';
 import { SNAPSHOT_MAX_BYTES } from '../../shared/snapshot';
 import { buildOpenMeteoMultiUrl, parseOpenMeteoMulti, type OpenMeteoResponse } from '../../shared/open-meteo';
@@ -25,7 +25,6 @@ import { parseRssFeed } from '../../shared/rss';
 import { parseNewsSitemap } from '../../shared/sitemap-news';
 import { parseYacyretaResumen } from '../../shared/yacyreta';
 import { mergeNoticiasForIngest } from './noticias-merge';
-import { fetchPrefecturaHtml } from './prefectura-fetch';
 import {
   emitGithubWarnings,
   formatSummaryTable,
@@ -36,13 +35,12 @@ import {
   assertSnapshotSize,
   buildSnapshotJson,
   estacionesFromInaAlturas,
-  prefecturaRowsFromParser,
   pronosticosFromIna,
   type IngestSourceData,
 } from './snapshot-build';
 import type { FeedItem } from '../../shared/feed-filter';
 
-const SOURCE_KEYS = ['ina-alturas', 'ina-pronostico', 'clima', 'yacyreta', 'represas-pdf', 'noticias', 'prefectura'] as const;
+const SOURCE_KEYS = ['ina-alturas', 'ina-pronostico', 'clima', 'yacyreta', 'represas-pdf', 'noticias'] as const;
 type SourceKey = (typeof SOURCE_KEYS)[number];
 
 function parseSourcesArg(raw: string | undefined): Set<SourceKey> | 'all' {
@@ -96,6 +94,7 @@ async function main() {
 
   const fuentes: FuenteMetaEntry[] = [];
   const sourceResults: SourceRunResult[] = [];
+  let alturasHistorial: ReturnType<typeof alturasHistorialFromEstaciones> = [];
   const data: IngestSourceData = {
     generatedAt: now,
     estacionesRows: prior
@@ -110,6 +109,7 @@ async function main() {
           alerta: f.properties.alerta ?? null,
           evacuacion: f.properties.evacuacion ?? null,
           fechaFormat: f.properties.fechaFormat ?? null,
+          fechaMedicion: null,
           timeseriesJson: '[]',
           seccionesUrl: f.properties.seccionesUrl ?? null,
           actualizadoEn: f.properties.actualizadoEn ?? now,
@@ -131,7 +131,6 @@ async function main() {
       : [],
     clima: prior?.clima ?? [],
     represas: prior?.represas ?? [],
-    prefectura: prior?.prefectura ?? [],
     noticias: prior?.noticias ?? [],
     fuentes: [],
   };
@@ -142,6 +141,7 @@ async function main() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as InaAlturasGeoJson;
       data.estacionesRows = estacionesFromInaAlturas(json, now);
+      alturasHistorial = alturasHistorialFromEstaciones(data.estacionesRows);
       const okMsg = `${data.estacionesRows.length} estaciones Paraná`;
       fuentes.push(metaEntry('ina', 'ok', okMsg, now));
       sourceResults.push({ fuente: 'ina', ok: true, mensaje: okMsg });
@@ -239,21 +239,6 @@ async function main() {
     sourceResults.push({ fuente: 'ina-pdf', ok: true, mensaje: pdfUrl });
   }
 
-  if (enabledSources(sources, 'prefectura')) {
-    try {
-      const html = await fetchPrefecturaHtml(ua);
-      const rows = parsePrefecturaAlturasHtml(html);
-      data.prefectura = prefecturaRowsFromParser(rows);
-      const okMsg = `${data.prefectura.length} estaciones Paraná`;
-      fuentes.push(metaEntry('prefectura', 'ok', okMsg, now));
-      sourceResults.push({ fuente: 'prefectura', ok: true, mensaje: okMsg });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      fuentes.push(metaEntry('prefectura', 'error', msg, now));
-      sourceResults.push({ fuente: 'prefectura', ok: false, mensaje: msg });
-    }
-  }
-
   if (enabledSources(sources, 'noticias')) {
     const prepared: FeedItem[] = [];
     let okFeeds = 0;
@@ -287,7 +272,7 @@ async function main() {
     sourceResults.push({ fuente: 'noticias', ok: okFeeds > 0, mensaje: noticiasMsg });
   }
 
-  const priorMeta = prior?.meta.fuentes ?? [];
+  const priorMeta = (prior?.meta.fuentes ?? []).filter((f) => f.fuente !== 'prefectura');
   const metaByName = new Map(priorMeta.map((f) => [f.fuente, f]));
   for (const f of fuentes) metaByName.set(f.fuente, f);
   data.fuentes = [...metaByName.values()].sort((a, b) => a.fuente.localeCompare(b.fuente));
@@ -316,7 +301,7 @@ async function main() {
       'Content-Type': 'application/json; charset=utf-8',
       'User-Agent': ua,
     },
-    body: json,
+    body: JSON.stringify({ snapshot: json, alturas: alturasHistorial }),
   });
   const bodyText = await ingestRes.text();
   if (!ingestRes.ok) {

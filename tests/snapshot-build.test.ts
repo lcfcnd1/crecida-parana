@@ -32,7 +32,6 @@ describe('snapshot payload', () => {
       pronosticosPorNombre: {},
       clima: [],
       represas: [],
-      prefectura: [],
       noticias: [],
     };
     const bytes = new TextEncoder().encode(JSON.stringify(snap)).byteLength;
@@ -69,7 +68,6 @@ describe('snapshot payload', () => {
       pronosticosPorNombre: {},
       clima: [],
       represas: [],
-      prefectura: [],
       noticias: [],
     };
     const bytes = await persistSnapshot(db, payload);

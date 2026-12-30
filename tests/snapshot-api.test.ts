@@ -4,7 +4,7 @@ import worker from '../worker/index';
 
 const ctx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext;
 
-const SNAPSHOT_JSON = '{"version":2,"generatedAt":"2026-12-29T12:00:00.000Z","meta":{"noOficial":true,"aviso":"a","enlacesOficiales":{},"fuentes":[]},"estaciones":[],"pronosticosPorSeriesId":{},"pronosticosPorNombre":{},"clima":[],"represas":[],"prefectura":[],"noticias":[]}';
+const SNAPSHOT_JSON = '{"version":2,"generatedAt":"2026-12-29T12:00:00.000Z","meta":{"noOficial":true,"aviso":"a","enlacesOficiales":{},"fuentes":[]},"estaciones":[],"pronosticosPorSeriesId":{},"pronosticosPorNombre":{},"clima":[],"represas":[],"noticias":[]}';
 
 function envWithSnapshot(): Env {
   let payload = SNAPSHOT_JSON;

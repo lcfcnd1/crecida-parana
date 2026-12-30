@@ -3,7 +3,9 @@ import { cors } from 'hono/cors';
 import { OFFICIAL_LINKS, OPENFREEMAP_STYLE } from '../shared/constants';
 import { nivelFromAviso } from '../shared/ina';
 import type { Env } from './env';
+import { HISTORIAL_CACHE, HISTORIAL_DIAS_MAX } from '../shared/historial-alturas';
 import { D1QuotaError, d1Call, workerLimitResponse } from './db/d1-errors';
+import { queryHistorialAlturas } from './db/historial-alturas';
 import { getAllFuenteMeta } from './db/meta';
 /** Alineado con refresco del frontend (10 min) y workers.dev sin edge cache. */
 const LEGACY_CACHE = 'public, max-age=600, stale-while-revalidate=120';
@@ -21,6 +23,22 @@ export function createApi() {
   });
 
   app.get('/api/health', (c) => c.json({ ok: true, nombre: c.env.SITE_NAME }));
+
+  app.get('/api/historial', async (c) => {
+    const estacionRaw = c.req.query('estacion');
+    const diasRaw = c.req.query('dias') ?? '7';
+    const seriesId = Number(estacionRaw);
+    if (!estacionRaw || !Number.isFinite(seriesId) || seriesId <= 0) {
+      return c.json({ error: 'estacion inválida' }, 400);
+    }
+    const dias = Math.min(HISTORIAL_DIAS_MAX, Math.max(1, Number(diasRaw) || 7));
+    const lecturas = await d1Call(() => queryHistorialAlturas(c.env.DB, seriesId, dias));
+    return c.json(
+      { fuente: 'INA', seriesId, dias, lecturas },
+      200,
+      { 'Cache-Control': HISTORIAL_CACHE },
+    );
+  });
 
   app.get('/api/meta', async (c) => {
     const fuentes = await d1Call(() => getAllFuenteMeta(c.env.DB));
@@ -101,21 +119,6 @@ export function createApi() {
     }
     if (!est) return c.json({ error: 'No encontrado' }, 404);
     return c.json({ estacion: est, pronostico: prono, fuente: 'INA' }, 200, {
-      'Cache-Control': LEGACY_CACHE,
-      'X-Deprecated': 'use /api/snapshot',
-    });
-  });
-
-  app.get('/api/prefectura', async (c) => {
-    const { results } = await d1Call(() =>
-      c.env.DB.prepare(
-        `SELECT p.id_externo, p.nombre, p.rio, l.ultimo, l.variacion, l.estado, l.alerta, l.evacuacion, l.actualizado_en
-         FROM estaciones_prefectura p
-         JOIN lecturas_prefectura l ON l.id_externo = p.id_externo
-         ORDER BY p.nombre`,
-      ).all(),
-    );
-    return c.json({ fuente: 'Prefectura Naval Argentina', estaciones: results ?? [] }, 200, {
       'Cache-Control': LEGACY_CACHE,
       'X-Deprecated': 'use /api/snapshot',
     });

@@ -4,7 +4,7 @@ import type { Env } from '../worker/env';
 import worker from '../worker/index';
 
 const SECRET = 'ingest-test-secret-value-32chars!';
-const SNAPSHOT = '{"version":2,"generatedAt":"2026-12-30T00:00:00.000Z","meta":{"noOficial":true,"aviso":"a","enlacesOficiales":{},"fuentes":[]},"estaciones":[],"pronosticosPorSeriesId":{},"pronosticosPorNombre":{},"clima":[],"represas":[],"prefectura":[],"noticias":[]}';
+const SNAPSHOT = '{"version":2,"generatedAt":"2026-12-30T00:00:00.000Z","meta":{"noOficial":true,"aviso":"a","enlacesOficiales":{},"fuentes":[]},"estaciones":[],"pronosticosPorSeriesId":{},"pronosticosPorNombre":{},"clima":[],"represas":[],"noticias":[]}';
 
 const ctx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext;
 
@@ -27,6 +27,7 @@ function envWithIngest(stored?: string): Env {
         first: async () => null,
       };
     },
+    batch: async () => [{ success: true }],
   } as unknown as D1Database;
   return {
     DB: db,
@@ -93,6 +94,26 @@ describe('POST /__ingest', () => {
       ctx,
     );
     expect(res.status).toBe(413);
+  });
+
+  it('acepta envelope con alturas y guarda solo el snapshot', async () => {
+    const env = envWithIngest();
+    const body = JSON.stringify({
+      snapshot: SNAPSHOT,
+      alturas: [{ seriesId: 19, nombre: 'Corrientes', altura: 8.31, fechaMedicion: '2026-12-29T03:00:00.000Z' }],
+    });
+    const post = await worker.fetch(
+      new Request('http://localhost/__ingest', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json' },
+        body,
+      }),
+      env,
+      ctx,
+    );
+    expect(post.status).toBe(200);
+    const get = await worker.fetch(new Request('http://localhost/api/snapshot'), env, ctx);
+    expect(await get.text()).toBe(SNAPSHOT);
   });
 
   it('guarda y GET /api/snapshot devuelve el mismo texto', async () => {
