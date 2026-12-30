@@ -22,6 +22,25 @@ export async function getAllFuenteMeta(db: D1Database) {
   return results ?? [];
 }
 
+export interface FuenteMetaRow {
+  fuente: string;
+  estado: string;
+  mensaje: string | null;
+  actualizado_en: string;
+}
+
+export async function getFuenteMetaRows(db: D1Database, fuentes: string[]): Promise<FuenteMetaRow[]> {
+  if (!fuentes.length) return [];
+  const placeholders = fuentes.map(() => '?').join(', ');
+  const { results } = await db
+    .prepare(
+      `SELECT fuente, estado, mensaje, actualizado_en FROM fuente_meta WHERE fuente IN (${placeholders}) ORDER BY fuente`,
+    )
+    .bind(...fuentes)
+    .all();
+  return (results ?? []) as unknown as FuenteMetaRow[];
+}
+
 export async function getCronState(db: D1Database, clave: string): Promise<string | null> {
   const row = await db.prepare('SELECT valor FROM cron_state WHERE clave = ?').bind(clave).first<{ valor: string }>();
   return row?.valor ?? null;
