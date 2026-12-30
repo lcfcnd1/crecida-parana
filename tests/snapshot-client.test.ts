@@ -17,7 +17,6 @@ describe('snapshot-client', () => {
       estaciones: [],
       pronosticosPorSeriesId: {},
       pronosticosPorNombre: {},
-      prefectura: [],
       clima: [],
       represas: [],
       noticias: [],

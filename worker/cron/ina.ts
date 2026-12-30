@@ -1,9 +1,21 @@
 import { INA_ALTURAS_WFS, INA_PRONO_WFS } from '../../shared/constants';
-import { parseInaAlturas, parseInaPronosticos, type InaAlturasGeoJson, type InaPronoGeoJson } from '../../shared/ina';
+import {
+  parseInaAlturas,
+  parseInaPronosticos,
+  type InaAlturasGeoJson,
+  type InaPronoGeoJson,
+} from '../../shared/ina';
+import {
+  serializeEstacionesFragment,
+  serializePronosticoMaps,
+  type ParsedEstacionRow,
+  type ParsedPronoRow,
+} from '../../shared/ina-serialize';
 import type { Env } from '../env';
 import { setFuenteMeta } from '../db/meta';
+import { assembleSnapshot, refreshMetaFuentesFragment, setFragment } from '../snapshot/fragments';
 
-export async function cronIna(env: Env) {
+export async function cronInaAlturas(env: Env) {
   const ua = env.USER_AGENT;
   const now = new Date().toISOString();
 
@@ -14,7 +26,23 @@ export async function cronIna(env: Env) {
     const estaciones = parseInaAlturas(altJson);
 
     const stmts: D1PreparedStatement[] = [];
+    const fragmentRows: ParsedEstacionRow[] = [];
     for (const e of estaciones) {
+      fragmentRows.push({
+        seriesId: e.seriesId,
+        nombre: e.nombre,
+        lon: e.lon,
+        lat: e.lat,
+        valor: e.valor,
+        tendencia: e.tendencia,
+        aviso: e.aviso,
+        alerta: e.alerta,
+        evacuacion: e.evacuacion,
+        fechaFormat: e.fechaFormat,
+        timeseriesJson: e.timeseriesJson,
+        seccionesUrl: e.seccionesUrl,
+        actualizadoEn: now,
+      });
       stmts.push(
         env.DB.prepare(
           `INSERT INTO estaciones_ina (series_id, nombre, rio, lon, lat, alerta, evacuacion, secciones_url, actualizado_en)
@@ -28,7 +56,7 @@ export async function cronIna(env: Env) {
       stmts.push(
         env.DB.prepare(
           `INSERT INTO lecturas_ina (series_id, valor, tendencia, aviso, status_text, fecha, fecha_format, timeseries_json, raw_json, actualizado_en)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
            ON CONFLICT(series_id) DO UPDATE SET
              valor = excluded.valor, tendencia = excluded.tendencia, aviso = excluded.aviso,
              status_text = excluded.status_text, fecha = excluded.fecha, fecha_format = excluded.fecha_format,
@@ -42,17 +70,41 @@ export async function cronIna(env: Env) {
           e.fecha,
           e.fechaFormat,
           e.timeseriesJson,
-          null,
           now,
         ),
       );
     }
     if (stmts.length) await env.DB.batch(stmts);
 
+    await setFragment(env.DB, 'estaciones', serializeEstacionesFragment(fragmentRows));
+    await setFuenteMeta(env.DB, 'ina', 'ok', `${estaciones.length} estaciones Paraná`);
+    await refreshMetaFuentesFragment(env.DB);
+    await assembleSnapshot(env.DB);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await setFuenteMeta(env.DB, 'ina', 'error', msg);
+    throw e;
+  }
+}
+
+export async function cronInaProno(env: Env) {
+  const ua = env.USER_AGENT;
+  const now = new Date().toISOString();
+
+  try {
     const pronoRes = await fetch(INA_PRONO_WFS, { headers: { 'User-Agent': ua } });
     if (!pronoRes.ok) throw new Error(`INA pronóstico HTTP ${pronoRes.status}`);
     const pronoJson = (await pronoRes.json()) as InaPronoGeoJson;
     const pronos = parseInaPronosticos(pronoJson);
+    const pronoRows: ParsedPronoRow[] = pronos.map((p) => ({
+      seriesId: p.seriesId,
+      estacionNombre: p.estacionNombre,
+      fechaEmision: p.fechaEmision,
+      tendencia: p.tendencia,
+      timeseriesJson: p.timeseriesJson,
+      ultimoValor: p.ultimoValor,
+    }));
+
     const pronoStmts = pronos.map((p) =>
       env.DB.prepare(
         `INSERT INTO pronosticos_ina (series_id, estacion_nombre, lon, lat, fecha_emision, tendencia, timeseries_json, ultimo_valor, alerta, evacuacion, actualizado_en)
@@ -78,7 +130,11 @@ export async function cronIna(env: Env) {
     );
     if (pronoStmts.length) await env.DB.batch(pronoStmts);
 
-    const fechaPdf = new Date().toISOString().slice(0, 10);
+    const maps = serializePronosticoMaps(pronoRows);
+    await setFragment(env.DB, 'pronosticos_series', maps.bySeries);
+    await setFragment(env.DB, 'pronosticos_nombre', maps.byNombre);
+
+    const fechaPdf = now.slice(0, 10);
     const pdfUrl = `https://alerta.ina.gob.ar/a5/diario/pdf/reporte_diario_${fechaPdf}.pdf`;
     await env.DB.prepare(
       `INSERT INTO represas (id, nombre, fuente, titulo, resumen, url, datos_json, actualizado_en)
@@ -88,10 +144,20 @@ export async function cronIna(env: Env) {
       .bind(pdfUrl, now)
       .run();
 
-    await setFuenteMeta(env.DB, 'ina', 'ok', `${estaciones.length} estaciones Paraná`);
+    await refreshRepresasFragment(env.DB);
+    await setFuenteMeta(env.DB, 'ina-pronostico', 'ok', `${pronos.length} puertos`);
+    await refreshMetaFuentesFragment(env.DB);
+    await assembleSnapshot(env.DB);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    await setFuenteMeta(env.DB, 'ina', 'error', msg);
+    await setFuenteMeta(env.DB, 'ina-pronostico', 'error', msg);
     throw e;
   }
+}
+
+export async function refreshRepresasFragment(db: D1Database) {
+  const { results } = await db
+    .prepare('SELECT id, nombre, fuente, titulo, resumen, url, actualizado_en AS actualizadoEn FROM represas ORDER BY nombre')
+    .all();
+  await setFragment(db, 'represas', JSON.stringify(results ?? []));
 }
