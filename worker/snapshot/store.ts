@@ -1,5 +1,4 @@
 import { SNAPSHOT_ROW_ID, type AppSnapshotPayload } from '../../shared/snapshot';
-import { assembleSnapshot } from './fragments';
 
 export async function loadSnapshotBody(
   db: D1Database,
@@ -23,11 +22,6 @@ export async function loadSnapshotPayload(db: D1Database): Promise<AppSnapshotPa
     .first<{ payload_json: string }>();
   if (!row?.payload_json) return null;
   return JSON.parse(row.payload_json) as AppSnapshotPayload;
-}
-
-/** Prefer assembleSnapshot() tras actualizar fragmentos. */
-export async function refreshAppSnapshot(db: D1Database): Promise<{ bytes: number }> {
-  return assembleSnapshot(db);
 }
 
 export async function persistSnapshot(db: D1Database, payload: AppSnapshotPayload): Promise<number> {

@@ -1,2 +1,2 @@
-# Copiá a `.dev.vars` (no se sube a git). Solo wrangler dev lee este archivo.
-ENABLE_DEV_SCHEDULED=true
+# Copiá a `.dev.vars` (no se sube a git). Solo wrangler dev.
+INGEST_TOKEN=cambiar-en-local

@@ -6,43 +6,40 @@ Sitio **público y mobile-first** (español de Argentina) para seguir la crecida
 
 - Mapa MapLibre GL con estilo [OpenFreeMap](https://openfreemap.org/) (sin tiles directos de OSM).
 - Puertos del Paraná (INA): altura, tendencia, alerta/evacuación, serie 7 días.
-- Pronóstico semanal INA (bandas inferior/media/superior) cacheado en D1.
-- Enlace oficial a alturas de [Prefectura Naval](https://contenidosweb.prefecturanaval.gob.ar/alturas/) (sin ingesta: el sitio devuelve 522 desde la red de Cloudflare).
+- Pronóstico semanal INA (bandas inferior/media/superior).
+- Complemento Prefectura en el snapshot cuando el HTML responde (ingesta desde GitHub Actions, no desde Cloudflare).
 - Clima ribereño ([Open-Meteo](https://open-meteo.com/en/terms), uso no comercial).
-- Represas: RSS Yacyretá + enlace al PDF diario del INA.
+- Represas: RSS Yacyretá + enlace al PDF diario del INA (fecha **Argentina**, no UTC).
 - Overlay opcional VIIRS (NASA GIBS).
 - Feed de noticias filtrado y deduplicado (sin texto completo ni fotos).
 
 ## Arquitectura
 
 ```
-Fuentes externas → Cron Triggers (Worker) → D1
-Usuario → Static Assets (Vite/React) + **un** `GET /api/snapshot` (Hono, 1 fila D1)
+Fuentes externas → GitHub Actions (scripts/ingest) → POST /__ingest → D1 (app_snapshot, 1 fila)
+Usuario → Static Assets (Vite/React) + GET /api/snapshot (JSON crudo, sin re-parse en el Worker)
 ```
 
-Un solo Worker (`crecida-parana`) sirve el frontend compilado. Los **Cron Triggers** ingestan fuentes y actualizan **fragmentos** en D1 (`snapshot_fragments`); cada corrida termina con un **ensamblado barato** del snapshot (`app_snapshot`, una fila). En `*.workers.dev` no hay caché de borde del Worker: el navegador usa `Cache-Control` (10 min) y `localStorage` como respaldo.
+El **Worker** solo sirve el frontend, devuelve el snapshot y acepta la ingesta autenticada. **No hay Cron Triggers** en Cloudflare: el parseo pesado (WFS, RSS, HTML) corre en **GitHub Actions** cada **15 minutos** (`.github/workflows/ingest.yml`). El snapshot v2 compacto apunta a **≤ ~40 KB**.
 
-### Retención de noticias en D1
+### Noticias
 
-El cron de noticias poda filas con más de **21 días** y mantiene como máximo **450** notas (la poda corre ~1 de cada 6 corridas). El snapshot incluye hasta **40** titulares recientes.
+La Action hace `GET /api/snapshot`, fusiona noticias nuevas con el historial, deduplica, poda (**21 días** / **450** ítems en memoria) y envía hasta **40** titulares en el snapshot.
 
-### Crons configurados (`wrangler.jsonc`)
+### Rutas internas del Worker
 
-| Expresión        | Tarea |
-|-----------------|--------|
-| `0 * * * *`     | INA alturas (WFS filtrado Paraná) → fragmento `estaciones` + ensamblado snapshot |
-| `15 * * * *`    | INA pronóstico + PDF diario INA → fragmentos pronóstico/represas + ensamblado |
-| `30 * * * *`    | **Alterna** por hora: Open-Meteo (6 ciudades) **o** RSS Yacyretá → fragmento clima/represas + ensamblado |
-| `5,25,45 * * * *` | Noticias (**2** medios por corrida, XML recortado) → fragmento `noticias` + ensamblado |
-
-Respetá el límite de **10 ms de CPU** por invocación en producción (plan Free). El trabajo pesado se reparte entre corridas y el rebuild del snapshot ya no relee todas las tablas.
+| Ruta | Uso |
+| --- | --- |
+| `GET /api/snapshot` | Lectura pública del snapshot (CPU bajo) |
+| `POST /__ingest` | Solo GitHub Actions (`Authorization: Bearer INGEST_TOKEN`) |
+| `/__cron`, `/__scheduled` | **404** (eliminados; respaldo manual = *workflow_dispatch*) |
 
 ## Fuentes y términos
 
 | Fuente | Uso | Términos |
 |--------|-----|----------|
 | INA WFS/API | Alturas, pronóstico | Datos públicos |
-| Prefectura | Solo enlace en UI | Sitio público (sin cron) |
+| Prefectura | Tabla HTML (desde Actions) | Sitio público |
 | Open-Meteo | Lluvia 3 días | Gratis solo **sin publicidad** en el sitio |
 | Yacyretá RSS | Resumen diario | RSS público |
 | Medios (RSS/sitemap) | Titular + bajada + link | Sindicación; no republicar nota completa |
@@ -54,129 +51,98 @@ No se usa Google News RSS ni X.
 
 ```bash
 npm ci
-cp .dev.vars.example .dev.vars   # habilita /__scheduled solo en local
 npm run db:migrate:local
 npm run build
 npm run worker:dev
 ```
 
-En otra terminal (opcional, solo UI con proxy API):
+UI (opcional):
 
 ```bash
 npm run dev
 ```
 
-Disparar crons a mano **solo con `wrangler dev` y `.dev.vars`** (en producción `/__scheduled` responde 404):
+Ingesta local (requiere secrets en el entorno):
 
 ```bash
-curl "http://127.0.0.1:8787/__scheduled?cron=0%20*%20*%20*%20*"
-curl "http://127.0.0.1:8787/__scheduled?cron=5,25,45%20*%20*%20*%20*"
+export WORKER_URL=http://127.0.0.1:8787
+export INGEST_TOKEN=…   # mismo valor que en .dev.vars para el Worker local
+npm run ingest:dry        # solo arma snapshot, no POST
+npm run ingest
 ```
 
-### Disparo manual en producción (medir CPU en Observability)
+## Configuración después del deploy
 
-Tras cada deploy podés ejecutar **cada tarea de cron en su propia invocación** (mismo código que los Cron Triggers) sin esperar los horarios.
+### 1. Secret en Cloudflare Worker
 
-1. Configurá un secreto largo y aleatorio (solo una vez por entorno):
+```bash
+npx wrangler secret put INGEST_TOKEN
+```
 
-   ```bash
-   npx wrangler secret put CRON_TRIGGER_TOKEN
-   ```
+Valor: string largo aleatorio (mismo que en GitHub).
 
-2. Dispará las cuatro tareas en secuencia (el token va en la variable de entorno, **nunca** en la URL ni en logs):
+### 2. Secrets en GitHub (Settings → Secrets and variables → Actions)
 
-   ```bash
-   export CRON_TRIGGER_TOKEN='…'   # el mismo valor que cargaste con wrangler
-   ./scripts/trigger-crons.sh https://crecida-parana.lcfcndw.workers.dev
-   ```
+| Secret | Valor |
+| --- | --- |
+| `INGEST_TOKEN` | Igual que en Cloudflare |
+| `WORKER_URL` | `https://crecida-parana.lcfcnd1.workers.dev` (sin barra final) |
 
-   O una tarea suelta:
+### 3. Disparar la ingesta a mano
 
-   ```bash
-   curl -sS -X POST "https://…workers.dev/__cron/ina-alturas" \
-     -H "Authorization: Bearer $CRON_TRIGGER_TOKEN" \
-     -H "Accept: application/json"
-   ```
+En GitHub: **Actions → Ingest snapshot → Run workflow** (input `sources`: `all` o lista coma-separada: `ina-alturas`, `ina-pronostico`, `clima`, `yacyreta`, `represas-pdf`, `noticias`, `prefectura`).
 
-| Ruta (`POST` solo) | Cron equivalente | Tarea |
-| --- | --- | --- |
-| `/__cron/ina-alturas` | `0 * * * *` | INA alturas |
-| `/__cron/ina-pronostico` | `15 * * * *` | INA pronóstico + PDF |
-| `/__cron/clima-represas` | `30 * * * *` | Open-Meteo + Yacyretá |
-| `/__cron/noticias` | `5,25,45 * * * *` | noticias (rotación normal) |
+### 4. GitHub Actions: limitaciones del schedule
 
-Sin secreto configurado o con `Authorization` inválido: **404** (no revela el endpoint). `GET` con token válido: **405**. Misma tarea manual otra vez en menos de **60 s**: **429**.
+- El cron `*/15 * * * *` puede **atrasarse** varios minutos (carga en GitHub).
+- En repos **públicos** sin actividad, GitHub **desactiva workflows programados tras ~60 días**; reactivás con un push, un merge o un *workflow_dispatch* manual ([documentación](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow)).
+- Los minutos del plan Free suelen alcanzar para ~96 corridas/día de este job (varios minutos máx. si las APIs van lentas).
 
-En **Workers Observability** filtrá por ruta `/__cron/…` justo después del deploy; cada respuesta JSON incluye `task`, `ok` y el estado en `fuentes` (mensaje de `fuente_meta`).
+### Prefectura
 
-Los crons automáticos siguen corriendo en los horarios de `wrangler.jsonc`.
+Desde la red de Cloudflare el sitio suele fallar (522/SSL). La prueba útil es el runner de **GitHub Actions** (`ubuntu-latest`). Desde entornos genéricos a veces también falla el handshake TLS; si el fetch falla, el snapshot sigue con `prefectura: []` y `meta.fuentes` en estado `error` para esa fuente.
 
 ## Migraciones y deploy
 
-1. Crear base D1 (una vez):
+1. Crear base D1 (una vez) y copiar `database_id` en `wrangler.jsonc` (no commitear IDs ajenos al entorno).
+2. `npm run db:migrate:remote`
+3. `npm run deploy`
+4. Configurar secrets (arriba) y ejecutar el workflow de ingesta una vez.
 
-   ```bash
-   npx wrangler d1 create crecida-parana
-   ```
-
-   Copiá el `database_id` en `wrangler.jsonc`.
-
-2. Aplicar migraciones:
-
-   ```bash
-   npm run db:migrate:local   # desarrollo
-   npm run db:migrate:remote  # producción
-   ```
-
-3. Deploy:
-
-   ```bash
-   npm run deploy
-   ```
-
-4. Aplicar migraciones remotas (`0002`, `0003_app_snapshot`, `0004_snapshot_fragments`) con `npm run db:migrate:remote`.
-
-Medir tamaño del snapshot local: `node scripts/measure-snapshot-size.mjs`.  
-Medir CPU síncrono de cada tarea de cron (fixtures en `tests/fixtures/`): `npm run bench:cron-cpu`.
+Medir tamaño local del snapshot armado: `npm run ingest:dry` (imprime bytes).  
+Benchmark síncrono de parseo (fixtures): `npm run bench:cron-cpu`.
 
 ## Límites del free tier
 
-Cifras de referencia ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)). **Static assets no cuentan** como requests del Worker.
+| Límite | Uso estimado |
+| --- | --- |
+| **Worker requests** 100k/día | ~**96** `POST /__ingest`/día + **1** `GET /api/snapshot` por visita activa (~cada 10 min) |
+| **CPU Worker** 10 ms/invocación | Ingesta: validación barata + 1× `INSERT` (~**&lt;3 ms** medido en `/api/snapshot` **~1–4 ms** post v2). Sin crons en el Worker. |
+| **D1 escrituras** | 1 fila `app_snapshot` por ingesta (~96/día) + lecturas de visitas |
+| **GitHub Actions** | Público: **2000 min/mes**; job ~2–8 min según APIs → ~96×/día suele entrar con holgura |
+| **Cron Triggers CF** | **0** (ingesta en GitHub) |
 
-| Límite Cloudflare (Free) | Uso estimado de este sitio | Margen / visitas |
-| --- | --- | --- |
-| **Worker requests** 100 000/día | ~**120** invocaciones de cron/día (`24+24+24+72`) + **1** `/api/snapshot` por visita activa (≈ cada 10 min con pestaña visible) | **~99 880** visitas/día si cada una hace 1 request API (sin contar assets) |
-| **CPU** 10 ms por request/cron | **Antes (prod, todo junto):** `0 * * * *` ~**74 ms**, noticias ~**50 ms**, Prefectura ~**12 ms** (Observability). **Después (benchmark local, solo CPU síncrono sin red/D1):** INA alturas ~0,1 ms + ensamblado ~0,1 ms; pronóstico ~0,7 ms; clima+Yacyretá ~0,15 ms; noticias (2 feeds) ~3,2 ms — ver `npm run bench:cron-cpu` | Objetivo ≤ 6 ms por corrida en prod tras deploy |
-| **Subrequests** 50/invocación | INA alturas: **1**; pronóstico: **1**; clima: **2** (Open-Meteo + Yacyretá); noticias: **2** RSS/sitemap | OK |
-| **Cron Triggers** 5/cuenta | **4** configurados | 1 libre |
-| **D1 filas leídas** 5 M/día | Visita: **1** fila (`app_snapshot`); cada cron lee fragmentos (~7 filas) + escribe datos auxiliares | **≫** margen |
-| **D1 filas escritas** 100 000/día | Crons + upserts + fragmentos + 1 snapshot write/cron | Bajo cientos–miles/día |
-| **D1 almacenamiento** 5 GB total | Snapshot **~25–35 KB** + tablas auxiliares \< 5 MB | Despreciable |
+### APIs externas (desde GitHub Actions, ~96 corridas/día si schedule al pie)
 
-**Por visita típica (SPA cargada):** 0 requests Worker por JS/CSS (assets gratis); **1** request Worker al snapshot; **1** fila D1 leída. Mapa: tiles OpenFreeMap y NASA GIBS van **directo del navegador** al proveedor (no pasan por nuestro Worker).
-
-### APIs externas (llamadas desde crons, no desde el usuario)
-
-| API | Términos | Llamadas/día estimadas |
-| --- | --- | --- |
-| INA WFS alturas | Público | **24**/día |
-| INA WFS pronóstico | Público | **24**/día |
-| Open-Meteo | [No comercial](https://open-meteo.com/en/terms), sin ads en el sitio | **24**/día (1 request multi con 6 coordenadas) |
-| Yacyretá RSS | RSS público | **24**/día |
-| Medios RSS/sitemap (12 fuentes) | Sindicación | **~144** fetches (2 medios × 72 corridas/día), ~12 por medio en 6 lotes |
-| OpenFreeMap | [ToS](https://openfreemap.org/tos/) | **0** desde Worker; tiles desde cliente |
-| NASA GIBS | Atribución NASA | **0** desde Worker; tiles opcionales desde cliente |
+| API | Llamadas/día (aprox.) |
+| --- | ---: |
+| INA WFS alturas | 96 |
+| INA WFS pronóstico | 96 |
+| Open-Meteo multi (6 ciudades) | 96 |
+| Yacyretá RSS | 96 |
+| Prefectura HTML | 96 |
+| Medios (12 fuentes) | 96 × 12 = **1152** |
+| Worker `GET /api/snapshot` (merge noticias) | 96 |
 
 ## Tests y calidad
 
 ```bash
 npm run typecheck
 npm test
-npm run bench:cron-cpu
 npm run build
 ```
 
-Los parsers tienen fixtures en `tests/fixtures/` capturados de fuentes reales.
+Fixtures en `tests/fixtures/`. Tests de `/__ingest`, armado de snapshot, merge de noticias y fecha del PDF en zona Argentina.
 
 ## Licencia
 

@@ -39,7 +39,8 @@ function assemblePayloadFromFragments(fragments: Map<string, string>, generatedA
     `"pronosticosPorNombre":{},` +
     `"clima":${fragments.get('clima') ?? '[]'},` +
     `"represas":${fragments.get('represas') ?? '[]'},` +
-    `"noticias":${fragments.get('noticias') ?? '[]'}}`
+    `"noticias":${fragments.get('noticias') ?? '[]'},` +
+    `"prefectura":[]}`
   );
 }
 
@@ -113,7 +114,7 @@ export function buildRealisticSnapshotPayload(fixtureRoot = 'tests/fixtures'): s
 
 /**
  * CPU síncrono más cercano a prod: parseo de respuestas completas + serialización a D1/snapshot.
- * La verificación definitiva de cpuTimeMs sigue siendo POST /__cron/:tarea y GET /api/snapshot en Workers.
+ * La verificación definitiva de cpuTimeMs: GET /api/snapshot y POST /__ingest en Workers; ingesta pesada en GitHub Actions.
  */
 export function benchCronCpuTasks(fixtureRoot = 'tests/fixtures'): CpuBenchRow[] {
   const altText = readFileSync(`${fixtureRoot}/ina-alturas.json`, 'utf8');
@@ -223,7 +224,7 @@ export function benchCronCpuTasks(fixtureRoot = 'tests/fixtures'): CpuBenchRow[]
   rows.push({
     task: 'nota',
     ms: 0,
-    note: 'Medir cpuTimeMs real: ./scripts/trigger-crons.sh y GET /api/snapshot en prod (plan Free 10 ms)',
+    note: 'Medir cpuTimeMs real: POST /__ingest + GET /api/snapshot en prod (ingesta en GitHub Actions)',
   });
 
   return rows;
