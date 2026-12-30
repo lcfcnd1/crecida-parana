@@ -5,7 +5,7 @@ export const INA_ALTURAS_WFS =
   'https://alerta.ina.gob.ar/geoserver/a5/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=a5:ultimas_alturas_reporte&outputFormat=application/json&cql_filter=rio%3D%27Paran%C3%A1%27%20OR%20rio%3D%27Parana%27';
 
 export const INA_PRONO_WFS =
-  'https://alerta.ina.gob.ar/geoserver/a5/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=a5:last_prono_public_by_var&outputFormat=application/json&propertyName=series_id,estacion_nombre,fecha_emision,tendencia,timeseries,ultimo_valor,nivel_de_alerta,nivel_de_evacuacion';
+  'https://alerta.ina.gob.ar/geoserver/a5/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=a5:last_prono_public_by_var&outputFormat=application/json&propertyName=geom,series_id,estacion_nombre,fecha_emision,tendencia,timeseries,ultimo_valor,nivel_de_alerta,nivel_de_evacuacion&cql_filter=var_abrev%3D%27altura%27';
 
 export const PREFECTURA_ALTURAS = 'https://contenidosweb.prefecturanaval.gob.ar/alturas/';
 

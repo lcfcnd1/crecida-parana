@@ -25,7 +25,7 @@ export interface InaAlturasGeoJson {
 
 export interface InaPronoFeature {
   type: 'Feature';
-  geometry: { type: 'Point'; coordinates: [number, number] };
+  geometry: { type: 'Point'; coordinates: [number, number] } | null;
   properties: {
     series_id: number;
     estacion_nombre: string;
@@ -69,11 +69,32 @@ export function parseInaAlturas(json: InaAlturasGeoJson) {
     });
 }
 
-export function parseInaPronosticos(json: InaPronoGeoJson) {
-  return json.features.map((f) => {
+export interface ParsedInaPronostico {
+  seriesId: number;
+  estacionNombre: string;
+  lon: number | null;
+  lat: number | null;
+  fechaEmision: string | null;
+  tendencia: string | null;
+  timeseriesJson: string;
+  ultimoValor: number | null;
+  alerta: number | null;
+  evacuacion: number | null;
+}
+
+export function parseInaPronosticos(
+  json: InaPronoGeoJson,
+  opts?: { allowedNombres?: ReadonlySet<string> },
+): ParsedInaPronostico[] {
+  const out: ParsedInaPronostico[] = [];
+  for (const f of json.features) {
     const p = f.properties;
-    const [lon, lat] = f.geometry.coordinates;
-    return {
+    if (!p?.series_id || !p.estacion_nombre) continue;
+    if (opts?.allowedNombres && !opts.allowedNombres.has(p.estacion_nombre)) continue;
+    const coords = f.geometry?.coordinates;
+    const lon = coords && Number.isFinite(coords[0]) ? coords[0] : null;
+    const lat = coords && Number.isFinite(coords[1]) ? coords[1] : null;
+    out.push({
       seriesId: p.series_id,
       estacionNombre: p.estacion_nombre,
       lon,
@@ -84,8 +105,9 @@ export function parseInaPronosticos(json: InaPronoGeoJson) {
       ultimoValor: p.ultimo_valor ? Number(p.ultimo_valor) : null,
       alerta: p.nivel_de_alerta ?? null,
       evacuacion: p.nivel_de_evacuacion ?? null,
-    };
-  });
+    });
+  }
+  return out;
 }
 
 export type AvisoNivel = 'normal' | 'alerta' | 'evacuacion' | 'desconocido';

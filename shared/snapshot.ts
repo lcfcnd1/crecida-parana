@@ -1,6 +1,7 @@
 /** Versión del contrato JSON para invalidar caché del navegador si cambia el shape. */
-export const SNAPSHOT_VERSION = 1 as const;
+export const SNAPSHOT_VERSION = 2 as const;
 export const SNAPSHOT_ROW_ID = 'public';
+export const SNAPSHOT_CACHE = 'public, max-age=600, stale-while-revalidate=120';
 /** Noticias incluidas en el snapshot (la UI muestra ~30–40). */
 export const SNAPSHOT_NOTICIAS_LIMIT = 40;
 
@@ -18,6 +19,8 @@ export interface SnapshotEstacionFeature {
     evacuacion?: number;
     fechaFormat?: string;
     timeseriesJson?: string;
+    /** Alturas: valores numéricos recientes (snapshot v2). */
+    serie?: number[];
     actualizadoEn?: string;
     seccionesUrl?: string;
   };

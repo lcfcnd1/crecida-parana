@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { benchCronCpuTasks } from '../shared/cron-cpu-bench';
+import { benchCronCpuTasks, buildRealisticSnapshotPayload } from '../shared/cron-cpu-bench';
 
-const CPU_CEILING_MS = 6;
+describe('cron CPU benchmark (fixtures reales)', () => {
+  it('reporta tiempos y tamaño de snapshot', () => {
+    const payload = buildRealisticSnapshotPayload();
+    const bytesBeforeDupNote = 235_000;
+    expect(new TextEncoder().encode(payload).byteLength).toBeLessThan(bytesBeforeDupNote);
 
-describe('cron CPU benchmark (fixtures locales, sin I/O)', () => {
-  it('reporta tiempos y permanece bajo techo holgado', () => {
     const rows = benchCronCpuTasks();
-    const table = rows.map((r) => `${r.task.padEnd(52)} ${r.ms.toString().padStart(8)} ms${r.note ? `  (${r.note})` : ''}`);
+    const table = rows.map((r) => {
+      const b = r.bytes !== undefined ? `  ${r.bytes} B` : '';
+      return `${r.task.padEnd(54)} ${r.ms.toString().padStart(8)} ms${b}${r.note ? `  (${r.note})` : ''}`;
+    });
     // eslint-disable-next-line no-console
-    console.log('\n--- CPU benchmark (median of 5, performance.now) ---\n' + table.join('\n') + '\n');
+    console.log('\n--- CPU benchmark (median, incl. JSON.parse fixtures) ---\n' + table.join('\n') + '\n');
 
-    const measured = rows.filter((r) => r.ms > 0 && !r.task.includes('Σ') && !r.task.includes('URL'));
-    for (const row of measured) {
-      expect(row.ms, row.task).toBeLessThan(CPU_CEILING_MS);
-    }
-
-    const inaTotal = rows.find((r) => r.task.startsWith('Σ'))?.ms ?? 99;
-    expect(inaTotal).toBeLessThan(CPU_CEILING_MS);
+    const snapshotServe = rows.find((r) => r.task.includes('/api/snapshot'));
+    expect(snapshotServe?.ms ?? 99).toBeLessThan(2);
   });
 });

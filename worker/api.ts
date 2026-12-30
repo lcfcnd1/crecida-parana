@@ -5,10 +5,7 @@ import { nivelFromAviso } from '../shared/ina';
 import type { Env } from './env';
 import { D1QuotaError, d1Call, workerLimitResponse } from './db/d1-errors';
 import { getAllFuenteMeta } from './db/meta';
-import { loadSnapshotPayload } from './snapshot/store';
-
 /** Alineado con refresco del frontend (10 min) y workers.dev sin edge cache. */
-const SNAPSHOT_CACHE = 'public, max-age=600, stale-while-revalidate=120';
 const LEGACY_CACHE = 'public, max-age=600, stale-while-revalidate=120';
 
 export function createApi() {
@@ -24,24 +21,6 @@ export function createApi() {
   });
 
   app.get('/api/health', (c) => c.json({ ok: true, nombre: c.env.SITE_NAME }));
-
-  app.get('/api/snapshot', async (c) => {
-    try {
-      const payload = await d1Call(() => loadSnapshotPayload(c.env.DB));
-      if (!payload) {
-        return c.json({ error: 'empty', message: 'Snapshot aún no generado. Esperá el próximo cron.' }, 503, {
-          'Cache-Control': 'no-store',
-        });
-      }
-      return c.json(payload, 200, {
-        'Cache-Control': SNAPSHOT_CACHE,
-        'X-Snapshot-Bytes': String(new TextEncoder().encode(JSON.stringify(payload)).byteLength),
-      });
-    } catch (e) {
-      if (e instanceof D1QuotaError) return workerLimitResponse('d1', e.message);
-      throw e;
-    }
-  });
 
   app.get('/api/meta', async (c) => {
     const fuentes = await d1Call(() => getAllFuenteMeta(c.env.DB));

@@ -7,11 +7,13 @@ import {
 } from '../../shared/ina';
 import {
   serializeEstacionesFragment,
-  serializePronosticoMaps,
+  serializePronosticoSeriesFragment,
   type ParsedEstacionRow,
   type ParsedPronoRow,
 } from '../../shared/ina-serialize';
+import { compactPronoTimeseries } from '../../shared/timeseries-compact';
 import type { Env } from '../env';
+import { getParanaEstacionNombres } from '../db/estaciones';
 import { setFuenteMeta } from '../db/meta';
 import { assembleSnapshot, refreshMetaFuentesFragment, setFragment } from '../snapshot/fragments';
 
@@ -95,13 +97,16 @@ export async function cronInaProno(env: Env) {
     const pronoRes = await fetch(INA_PRONO_WFS, { headers: { 'User-Agent': ua } });
     if (!pronoRes.ok) throw new Error(`INA pronóstico HTTP ${pronoRes.status}`);
     const pronoJson = (await pronoRes.json()) as InaPronoGeoJson;
-    const pronos = parseInaPronosticos(pronoJson);
+    const allowed = await getParanaEstacionNombres(env.DB);
+    const pronos = parseInaPronosticos(pronoJson, {
+      allowedNombres: allowed.size > 0 ? allowed : undefined,
+    });
     const pronoRows: ParsedPronoRow[] = pronos.map((p) => ({
       seriesId: p.seriesId,
       estacionNombre: p.estacionNombre,
       fechaEmision: p.fechaEmision,
       tendencia: p.tendencia,
-      timeseriesJson: p.timeseriesJson,
+      timeseriesJson: compactPronoTimeseries(p.timeseriesJson),
       ultimoValor: p.ultimoValor,
     }));
 
@@ -121,7 +126,7 @@ export async function cronInaProno(env: Env) {
         p.lat,
         p.fechaEmision,
         p.tendencia,
-        p.timeseriesJson,
+        compactPronoTimeseries(p.timeseriesJson),
         p.ultimoValor,
         p.alerta,
         p.evacuacion,
@@ -130,9 +135,7 @@ export async function cronInaProno(env: Env) {
     );
     if (pronoStmts.length) await env.DB.batch(pronoStmts);
 
-    const maps = serializePronosticoMaps(pronoRows);
-    await setFragment(env.DB, 'pronosticos_series', maps.bySeries);
-    await setFragment(env.DB, 'pronosticos_nombre', maps.byNombre);
+    await setFragment(env.DB, 'pronosticos_series', serializePronosticoSeriesFragment(pronoRows));
 
     const fechaPdf = now.slice(0, 10);
     const pdfUrl = `https://alerta.ina.gob.ar/a5/diario/pdf/reporte_diario_${fechaPdf}.pdf`;

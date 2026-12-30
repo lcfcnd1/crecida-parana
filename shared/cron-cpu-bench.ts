@@ -3,14 +3,17 @@ import { CIUDADES_CLIMA } from './constants';
 import { limitItemBlocks, truncateFeedXml } from './feed-xml';
 import { dedupeFeedItems, prepareFeedItem } from './feed-filter';
 import { parseInaAlturas, parseInaPronosticos, type InaAlturasGeoJson, type InaPronoGeoJson } from './ina';
-import { serializeEstacionesFragment, serializePronosticoMaps } from './ina-serialize';
+import { serializeEstacionesFragment, serializePronosticoSeriesFragment } from './ina-serialize';
 import { buildOpenMeteoMultiUrl, parseOpenMeteoMulti, type OpenMeteoResponse } from './open-meteo';
+import { SNAPSHOT_VERSION } from './snapshot';
+import { compactPronoTimeseries } from './timeseries-compact';
 import { parseRssFeed } from './rss';
 import { parseYacyretaResumen } from './yacyreta';
 
 export interface CpuBenchRow {
   task: string;
   ms: number;
+  bytes?: number;
   note?: string;
 }
 
@@ -26,58 +29,106 @@ function measure(label: string, fn: () => void, repeats = 5): CpuBenchRow {
   return { task: label, ms: Math.round(ms * 100) / 100 };
 }
 
-function assemblePayloadFromFragments(fragments: Map<string, string>): string {
-  const generatedAt = '2026-12-30T00:00:00.000Z';
+function assemblePayloadFromFragments(fragments: Map<string, string>, generatedAt: string): string {
   return (
-    `{"version":1,` +
+    `{"version":${SNAPSHOT_VERSION},` +
     `"generatedAt":${JSON.stringify(generatedAt)},` +
     `"meta":{"noOficial":true,"aviso":"x","enlacesOficiales":{},"fuentes":${fragments.get('meta_fuentes') ?? '[]'}},` +
     `"estaciones":${fragments.get('estaciones') ?? '[]'},` +
     `"pronosticosPorSeriesId":${fragments.get('pronosticos_series') ?? '{}'},` +
-    `"pronosticosPorNombre":${fragments.get('pronosticos_nombre') ?? '{}'},` +
+    `"pronosticosPorNombre":{},` +
     `"clima":${fragments.get('clima') ?? '[]'},` +
     `"represas":${fragments.get('represas') ?? '[]'},` +
     `"noticias":${fragments.get('noticias') ?? '[]'}}`
   );
 }
 
-/** CPU estimado por corrida (sin I/O fetch ni D1). */
+export function buildRealisticSnapshotPayload(fixtureRoot = 'tests/fixtures'): string {
+  const altText = readFileSync(`${fixtureRoot}/ina-alturas.json`, 'utf8');
+  const pronoText = readFileSync(`${fixtureRoot}/ina-pronostico.json`, 'utf8');
+  const omText = readFileSync(`${fixtureRoot}/open-meteo-multi.json`, 'utf8');
+  const rssXml = readFileSync(`${fixtureRoot}/unosantafe.xml`, 'utf8');
+
+  const altJson = JSON.parse(altText) as InaAlturasGeoJson;
+  const est = parseInaAlturas(altJson);
+  const allowed = new Set(est.map((e) => e.nombre));
+  const pronoJson = JSON.parse(pronoText) as InaPronoGeoJson;
+  const pronos = parseInaPronosticos(pronoJson, { allowedNombres: allowed }).map((p) => ({
+    seriesId: p.seriesId,
+    estacionNombre: p.estacionNombre,
+    fechaEmision: p.fechaEmision,
+    tendencia: p.tendencia,
+    timeseriesJson: compactPronoTimeseries(p.timeseriesJson),
+    ultimoValor: p.ultimoValor,
+  }));
+
+  const estFrag = serializeEstacionesFragment(
+    est.map((e) => ({
+      seriesId: e.seriesId,
+      nombre: e.nombre,
+      lon: e.lon,
+      lat: e.lat,
+      valor: e.valor,
+      tendencia: e.tendencia,
+      aviso: e.aviso,
+      alerta: e.alerta,
+      evacuacion: e.evacuacion,
+      fechaFormat: e.fechaFormat,
+      timeseriesJson: e.timeseriesJson,
+      seccionesUrl: e.seccionesUrl,
+      actualizadoEn: '2026-12-30T00:00:00.000Z',
+    })),
+  );
+  const prFrag = serializePronosticoSeriesFragment(pronos);
+  const omJson = JSON.parse(omText) as OpenMeteoResponse[];
+  const clima = JSON.stringify(
+    parseOpenMeteoMulti(omJson, CIUDADES_CLIMA.map((c) => ({ id: c.id, nombre: c.nombre }))),
+  );
+  let xml = truncateFeedXml(rssXml);
+  xml = limitItemBlocks(xml, 'item', 8);
+  const raw = parseRssFeed(xml, 'Uno Santa Fe');
+  const prepared = raw.map((item) => prepareFeedItem(item)).filter(Boolean);
+  const unique = dedupeFeedItems(prepared as NonNullable<(typeof prepared)[number]>[]);
+  const noticias = JSON.stringify(
+    unique.slice(0, 40).map((n, i) => ({
+      id: i + 1,
+      titulo: n.titulo,
+      bajada: n.bajada,
+      medio: n.medio,
+      publicado_en: n.publicadoEn,
+      url: n.url,
+    })),
+  );
+
+  const frags = new Map<string, string>([
+    ['estaciones', estFrag],
+    ['pronosticos_series', prFrag],
+    ['clima', clima],
+    ['represas', '[]'],
+    ['noticias', noticias],
+    ['meta_fuentes', '[]'],
+  ]);
+  return assemblePayloadFromFragments(frags, '2026-12-30T00:00:00.000Z');
+}
+
+/**
+ * CPU síncrono más cercano a prod: parseo de respuestas completas + serialización a D1/snapshot.
+ * La verificación definitiva de cpuTimeMs sigue siendo POST /__cron/:tarea y GET /api/snapshot en Workers.
+ */
 export function benchCronCpuTasks(fixtureRoot = 'tests/fixtures'): CpuBenchRow[] {
-  const altJson = JSON.parse(readFileSync(`${fixtureRoot}/ina-alturas.json`, 'utf8')) as InaAlturasGeoJson;
-  const pronoJson = JSON.parse(readFileSync(`${fixtureRoot}/ina-pronostico.json`, 'utf8')) as InaPronoGeoJson;
-  const omJson = JSON.parse(readFileSync(`${fixtureRoot}/open-meteo-multi.json`, 'utf8')) as OpenMeteoResponse[];
+  const altText = readFileSync(`${fixtureRoot}/ina-alturas.json`, 'utf8');
+  const pronoText = readFileSync(`${fixtureRoot}/ina-pronostico.json`, 'utf8');
+  const omText = readFileSync(`${fixtureRoot}/open-meteo-multi.json`, 'utf8');
   let rssXml = readFileSync(`${fixtureRoot}/unosantafe.xml`, 'utf8');
   const yacyXml = readFileSync(`${fixtureRoot}/yacyreta.xml`, 'utf8');
 
   const rows: CpuBenchRow[] = [];
 
   rows.push(
-    measure('cron 0 * * * * — parse INA alturas + fragmento', () => {
+    measure('ina-alturas: res.json alturas + parse + fragmento D1', () => {
+      const altJson = JSON.parse(altText) as InaAlturasGeoJson;
       const est = parseInaAlturas(altJson);
-      const now = '2026-12-30T00:00:00.000Z';
-      const fragRows = est.map((e) => ({
-        seriesId: e.seriesId,
-        nombre: e.nombre,
-        lon: e.lon,
-        lat: e.lat,
-        valor: e.valor,
-        tendencia: e.tendencia,
-        aviso: e.aviso,
-        alerta: e.alerta,
-        evacuacion: e.evacuacion,
-        fechaFormat: e.fechaFormat,
-        timeseriesJson: e.timeseriesJson,
-        seccionesUrl: e.seccionesUrl,
-        actualizadoEn: now,
-      }));
-      serializeEstacionesFragment(fragRows);
-    }),
-  );
-
-  rows.push(
-    measure('cron 0 * * * * — assemble snapshot (solo concat)', () => {
-      const est = parseInaAlturas(altJson);
-      const frag = serializeEstacionesFragment(
+      serializeEstacionesFragment(
         est.map((e) => ({
           seriesId: e.seriesId,
           nombre: e.nombre,
@@ -94,73 +145,85 @@ export function benchCronCpuTasks(fixtureRoot = 'tests/fixtures'): CpuBenchRow[]
           actualizadoEn: '2026-12-30T00:00:00.000Z',
         })),
       );
-      const frags = new Map<string, string>([
-        ['estaciones', frag],
-        ['meta_fuentes', '[]'],
-        ['pronosticos_series', '{}'],
-        ['pronosticos_nombre', '{}'],
-        ['clima', '[]'],
-        ['represas', '[]'],
-        ['noticias', '[]'],
-      ]);
-      assemblePayloadFromFragments(frags);
     }),
   );
 
   rows.push(
-    measure('cron 15 * * * * — parse INA pronóstico + fragmentos', () => {
-      const pr = parseInaPronosticos(pronoJson);
-      const rowsP = pr.map((p) => ({
+    measure('ina-pronostico: res.json WFS + parse filtrado + fragmento', () => {
+      const pronoJson = JSON.parse(pronoText) as InaPronoGeoJson;
+      const altJson = JSON.parse(altText) as InaAlturasGeoJson;
+      const allowed = new Set(parseInaAlturas(altJson).map((e) => e.nombre));
+      const pronos = parseInaPronosticos(pronoJson, { allowedNombres: allowed }).map((p) => ({
         seriesId: p.seriesId,
         estacionNombre: p.estacionNombre,
         fechaEmision: p.fechaEmision,
         tendencia: p.tendencia,
-        timeseriesJson: p.timeseriesJson,
+        timeseriesJson: compactPronoTimeseries(p.timeseriesJson),
         ultimoValor: p.ultimoValor,
       }));
-      serializePronosticoMaps(rowsP);
+      serializePronosticoSeriesFragment(pronos);
     }),
   );
 
   rows.push(
-    measure('cron 30 * * * * — Open-Meteo multi parse + clima fragment', () => {
-      const ciudades = parseOpenMeteoMulti(
-        omJson,
-        CIUDADES_CLIMA.map((c) => ({ id: c.id, nombre: c.nombre })),
-      );
+    measure('clima-represas: Open-Meteo parse + fragmento (mitad del cron)', () => {
+      const omJson = JSON.parse(omText) as OpenMeteoResponse[];
+      const ciudades = parseOpenMeteoMulti(omJson, CIUDADES_CLIMA.map((c) => ({ id: c.id, nombre: c.nombre })));
       JSON.stringify(ciudades);
     }),
   );
 
   rows.push(
-    measure('cron 30 * * * * — Yacyretá RSS recorte + parse', () => {
+    measure('clima-represas: Yacyretá text + parse (mitad del cron)', () => {
       const xml = limitItemBlocks(truncateFeedXml(yacyXml, 48_000), 'item', 8);
       parseYacyretaResumen(xml);
     }),
   );
 
   rows.push(
-    measure('cron 5,25,45 — 2× RSS recorte + parse + dedupe', () => {
+    measure('noticias: 1× RSS + parse + dedupe', () => {
       rssXml = truncateFeedXml(rssXml);
-      rssXml = limitItemBlocks(rssXml, 'item', 12);
+      rssXml = limitItemBlocks(rssXml, 'item', 8);
       const raw = parseRssFeed(rssXml, 'Uno Santa Fe');
       const prepared = raw.map((item) => prepareFeedItem(item)).filter(Boolean);
       dedupeFeedItems(prepared as NonNullable<(typeof prepared)[number]>[]);
     }),
   );
 
+  const payload = buildRealisticSnapshotPayload(fixtureRoot);
+  const payloadBytes = new TextEncoder().encode(payload).byteLength;
+
+  rows.push(
+    measure('assemble snapshot (pipeline completo fixture → payload)', () => {
+      void buildRealisticSnapshotPayload(fixtureRoot);
+    }),
+  );
+
+  rows.push(
+    measure('GET /api/snapshot: entregar body D1 sin parse', () => {
+      new Response(payload, {
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Snapshot-Bytes': String(payloadBytes) },
+      });
+    }),
+  );
+
   rows.push({
-    task: 'open-meteo multi URL (referencia)',
+    task: 'snapshot payload (bytes UTF-8)',
     ms: 0,
-    note: buildOpenMeteoMultiUrl(CIUDADES_CLIMA.map((c) => ({ lat: c.lat, lon: c.lon }))).length + ' chars, 1 HTTP/día × 24',
+    bytes: payloadBytes,
+    note: `v${SNAPSHOT_VERSION}; antes ~235 KB solo prono duplicado en fixture sin compactar`,
   });
 
-  const altMs = rows.find((r) => r.task.startsWith('cron 0'))!.ms;
-  const asmMs = rows.find((r) => r.task.includes('assemble'))!.ms;
   rows.push({
-    task: 'Σ estimado cron horario INA alturas (CPU local, sin red/D1)',
-    ms: Math.round((altMs + asmMs) * 100) / 100,
-    note: 'prod antigua ~74 ms CPU (todo en una corrida)',
+    task: 'referencia Open-Meteo URL',
+    ms: 0,
+    note: buildOpenMeteoMultiUrl(CIUDADES_CLIMA.map((c) => ({ lat: c.lat, lon: c.lon }))),
+  });
+
+  rows.push({
+    task: 'nota',
+    ms: 0,
+    note: 'Medir cpuTimeMs real: ./scripts/trigger-crons.sh y GET /api/snapshot en prod (plan Free 10 ms)',
   });
 
   return rows;

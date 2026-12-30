@@ -32,7 +32,7 @@ El cron de noticias poda filas con más de **21 días** y mantiene como máximo 
 |-----------------|--------|
 | `0 * * * *`     | INA alturas (WFS filtrado Paraná) → fragmento `estaciones` + ensamblado snapshot |
 | `15 * * * *`    | INA pronóstico + PDF diario INA → fragmentos pronóstico/represas + ensamblado |
-| `30 * * * *`    | Open-Meteo **1 request** (6 ciudades) + RSS Yacyretá → fragmentos clima/represas + ensamblado |
+| `30 * * * *`    | **Alterna** por hora: Open-Meteo (6 ciudades) **o** RSS Yacyretá → fragmento clima/represas + ensamblado |
 | `5,25,45 * * * *` | Noticias (**2** medios por corrida, XML recortado) → fragmento `noticias` + ensamblado |
 
 Respetá el límite de **10 ms de CPU** por invocación en producción (plan Free). El trabajo pesado se reparte entre corridas y el rebuild del snapshot ya no relee todas las tablas.

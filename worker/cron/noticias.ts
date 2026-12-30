@@ -11,7 +11,7 @@ import { pruneNoticias } from '../db/noticias-cleanup';
 import { assembleSnapshot, refreshMetaFuentesFragment, setFragment } from '../snapshot/fragments';
 
 const BATCH_SIZE = 2;
-const MAX_ITEMS_PER_FEED = 12;
+const MAX_ITEMS_PER_FEED = 8;
 
 export async function cronNoticias(env: Env) {
   const ua = env.USER_AGENT;

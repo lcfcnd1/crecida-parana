@@ -44,7 +44,7 @@ export async function assembleSnapshot(db: D1Database): Promise<{ bytes: number 
     `"fuentes":${map.get('meta_fuentes') ?? '[]'}},` +
     `"estaciones":${map.get('estaciones') ?? '[]'},` +
     `"pronosticosPorSeriesId":${map.get('pronosticos_series') ?? '{}'},` +
-    `"pronosticosPorNombre":${map.get('pronosticos_nombre') ?? '{}'},` +
+    `"pronosticosPorNombre":{},` +
     `"clima":${map.get('clima') ?? '[]'},` +
     `"represas":${map.get('represas') ?? '[]'},` +
     `"noticias":${map.get('noticias') ?? '[]'}}`;
